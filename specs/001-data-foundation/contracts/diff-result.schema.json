@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ardianwidyo/reconagent/specs/001-data-foundation/contracts/diff-result.schema.json",
+  "title": "DiffResult",
+  "description": "Output Diff (Fase 1), dikonsumsi Root Cause Agent di Fase 2. Angka desimal dikirim sebagai string agar presisi terjaga. Delta = warehouse - sumber.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "scenario_id", "source_checksum", "range", "generated_at", "totals", "discrepancies", "hints"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "scenario_id": { "type": "string", "pattern": "^scn_[0-9a-f]{8}$" },
+    "source_checksum": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "type": "string", "format": "date" },
+        "end": { "type": "string", "format": "date" }
+      }
+    },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "warehouse", "delta", "discrepancy_count", "scanned_bytes"],
+      "properties": {
+        "source": { "$ref": "#/$defs/measures" },
+        "warehouse": { "$ref": "#/$defs/measures" },
+        "delta": { "$ref": "#/$defs/deltaMeasures" },
+        "discrepancy_count": { "type": "integer", "minimum": 0 },
+        "scanned_bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "discrepancies": {
+      "type": "array",
+      "description": "Diurutkan dari |delta.amount| terbesar.",
+      "items": { "$ref": "#/$defs/discrepancy" }
+    },
+    "hints": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/hint" }
+    }
+  },
+  "$defs": {
+    "decimal": { "type": "string", "pattern": "^-?[0-9]+(\\.[0-9]+)?$" },
+    "measures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["txn_count", "liters", "amount"],
+      "properties": {
+        "txn_count": { "type": "integer", "minimum": 0 },
+        "liters": { "$ref": "#/$defs/decimal" },
+        "amount": { "$ref": "#/$defs/decimal" }
+      }
+    },
+    "deltaMeasures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["txn_count", "liters", "amount"],
+      "properties": {
+        "txn_count": { "type": "integer" },
+        "liters": { "$ref": "#/$defs/decimal" },
+        "amount": { "$ref": "#/$defs/decimal" }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dialect", "sql"],
+      "properties": {
+        "dialect": { "enum": ["postgres", "bigquery"] },
+        "sql": { "type": "string", "description": "Satu statement SELECT, lolos sql_guard." },
+        "params": { "type": "object" }
+      }
+    },
+    "discrepancy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["business_date", "outlet_code", "product_code", "source", "warehouse", "delta", "evidence"],
+      "properties": {
+        "business_date": { "type": "string", "format": "date" },
+        "outlet_code": { "type": "string" },
+        "product_code": { "type": "string" },
+        "source": { "$ref": "#/$defs/measures" },
+        "warehouse": { "$ref": "#/$defs/measures" },
+        "delta": { "$ref": "#/$defs/deltaMeasures" },
+        "evidence": {
+          "type": "array",
+          "minItems": 2,
+          "description": "Satu query per sisi.",
+          "items": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    },
+    "hint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hint_type", "entities", "metrics", "evidence"],
+      "properties": {
+        "hint_type": {
+          "enum": ["duplicate_ids", "hour_concentration", "date_shift_pair", "missing_batch", "offsetting_outlets", "small_widespread"]
+        },
+        "entities": {
+          "type": "object",
+          "description": "Outlet, tanggal, produk, atau transaction_id yang terkait.",
+          "additionalProperties": false,
+          "properties": {
+            "outlet_codes": { "type": "array", "items": { "type": "string" } },
+            "business_dates": { "type": "array", "items": { "type": "string", "format": "date" } },
+            "product_codes": { "type": "array", "items": { "type": "string" } },
+            "transaction_ids": { "type": "array", "items": { "type": "string" }, "maxItems": 20 }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Angka pendukung (mis. share_hours_0_6, duplicate_count, pair_amount).",
+          "additionalProperties": { "anyOf": [{ "$ref": "#/$defs/decimal" }, { "type": "integer" }] }
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/evidence" }
+        }
+      }
+    }
+  }
+}
