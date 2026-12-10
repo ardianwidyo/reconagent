@@ -1,50 +1,143 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# ReconAgent Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Agen Hanya-Baca, Tulis Lewat Gerbang Manusia (NON-NEGOTIABLE)
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+- Agen berbasis LLM (Profiler, Diff, Root Cause, Fix Proposer, Verifier, Reporter) MUST hanya
+  memakai kredensial baca untuk Neon Postgres dan BigQuery.
+- Satu-satunya jalur tulis data adalah modul Executor (kode, bukan LLM), dan hanya ke dataset
+  staging. Executor MUST menolak SQL yang belum berstatus "disetujui" oleh manusia di UI.
+- Setiap SQL dari agen MUST divalidasi dengan `sqlglot`: query agen hanya `SELECT`; usulan
+  koreksi hanya `INSERT`, `DELETE`, atau `MERGE` dengan target dataset staging. SQL lain ditolak
+  sebelum dieksekusi.
+- Setiap query BigQuery MUST di-*dry-run* lebih dulu; query yang memindai melebihi batas byte
+  yang dikonfigurasi MUST ditolak.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+Rasional: nilai utama ReconAgent adalah "otonom tapi aman". Satu penulisan tanpa persetujuan
+merusak klaim itu dan berisiko merusak data.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. Angka Deterministik, LLM Hanya Menalar
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+- Semua angka selisih, agregat, dan petunjuk statistik MUST dihitung oleh kode deterministik
+  (Profiler dan Diff), bukan oleh LLM.
+- LLM hanya MAY menalar penyebab, memilih dari kandidat penyebab yang sudah punya bukti, dan
+  menyusun usulan SQL. Angka yang ditampilkan ke pengguna MUST berasal dari hasil query, bukan
+  dari teks keluaran model.
+- Klaim diagnosis MUST disertai query bukti yang bisa dijalankan ulang.
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Rasional: LLM tidak andal untuk aritmetika dan konsisten tidaknya diagnosis bergantung pada
+bukti yang sudah dihitung pasti.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### III. Kontrak Terstruktur dan Ketahanan Error
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+- Data antar-agen MUST memakai skema Pydantic. Output tidak valid diulang maksimal 2 kali dengan
+  pesan error dikembalikan ke model; setelah itu langkah gagal secara eksplisit.
+- Error 429 dan timeout MUST ditangani dengan *exponential backoff*, lalu pindah ke model
+  cadangan bila tetap gagal.
+- Setiap run MUST punya batas jumlah panggilan LLM, total token, dan waktu; melewati batas
+  berarti run berhenti rapi dengan status `budget_exceeded`.
+- Loop Verifier → Root Cause MUST dibatasi 2 kali; setelah itu status "perlu investigasi
+  manual".
+- Setiap run MUST punya `run_id` dan status per langkah di Postgres agar bisa dilanjutkan.
+- Error DILARANG ditelan diam-diam: setiap kegagalan dicatat dengan konteks dan muncul di UI
+  dengan pesan yang dapat dipahami pengguna.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+Rasional: free tier Gemini sering kena rate limit; sistem harus tetap selesai atau gagal dengan
+jelas, bukan menggantung.
+
+### IV. Observability di Setiap Run
+
+- Setiap run MUST menjadi satu trace Langfuse yang mencakup prompt, panggilan tool, token,
+  latensi, retry, dan fallback.
+- UI MUST menampilkan linimasa langkah agen dan tautan ke trace run tersebut.
+- Log MUST terstruktur dan DILARANG memuat secret atau kredensial.
+
+Rasional: juri menilai jejak agen; debugging multi-agen tanpa trace tidak praktis.
+
+### V. Bukti Jujur dan Dapat Direproduksi (NON-NEGOTIABLE)
+
+- Semua data demo dan benchmark MUST sintetis, dibuat oleh generator Python dengan *seed* tetap.
+  Data klien nyata DILARANG dipakai (data free tier Gemini dapat dipakai Google).
+- Setiap angka metrik yang dipublikasikan (README, Devpost, video) MUST berasal dari
+  `bench/results.json` hasil `make bench` yang bisa dijalankan ulang juri.
+- Hasil gagal MUST ikut dipublikasikan beserta analisis singkat. Memalsukan atau memilih-milih
+  hasil benchmark DILARANG.
+- Target pengembangan MUST selalu diberi label "target", tidak pernah disajikan sebagai hasil.
+
+Rasional: aturan lomba melarang pemalsuan metrik, dan angka jujur lebih dipercaya juri.
+
+### VI. Test-First dengan Cakupan Minimum 80%
+
+- Fitur baru MUST mengikuti TDD: tulis tes → pastikan gagal → implementasi → tes lulus →
+  refactor.
+- Cakupan tes minimum 80% untuk kode Python di repo ini; CI MUST gagal bila di bawah ambang.
+- Wajib ada tes unit (fungsi, validator SQL, skema), tes integrasi (Neon, BigQuery, graf
+  LangGraph dengan LLM di-*mock*), dan tes alur end-to-end untuk skenario demo utama.
+- Guardrail Prinsip I MUST punya tes negatif: SQL tulis dari agen, target non-staging, dan
+  eksekusi tanpa persetujuan harus terbukti ditolak.
+- Tes MUST deterministik: LLM di-*mock* atau direkam pada tes unit dan integrasi.
+
+Rasional: guardrail dan perhitungan selisih adalah inti klaim keamanan dan akurasi.
+
+### VII. Sederhana, Gratis, dan Sesuai Aturan Lomba
+
+- Pilih solusi paling sederhana yang berfungsi (KISS, YAGNI); abstraksi baru MUST dibenarkan
+  oleh kebutuhan nyata saat ini.
+- Komponen MUST memakai layanan dengan versi gratis tanpa kartu kredit (biaya target Rp0).
+  Menambah layanan berbayar memerlukan amandemen constitution ini.
+- Semua kode, prompt, dan aset inti MUST dibuat dalam periode lomba (1–31 Desember 2026); kode
+  dari proyek lama DILARANG disalin.
+- Setiap library, API, dan model pihak ketiga MUST dicantumkan di bagian Credits README.
+- Data immutable: fungsi MUST mengembalikan objek baru alih-alih memutasi argumen.
+- Fungsi < 50 baris, file < 800 baris, nesting ≤ 4 level; nilai ambang memakai konstanta atau
+  konfigurasi bernama, bukan angka ajaib.
+
+Rasional: waktu tiga minggu dan anggaran nol menuntut ruang lingkup ketat; pelanggaran aturan
+lomba berarti diskualifikasi.
+
+## Batasan Teknologi dan Keamanan
+
+- Stack baku: Python 3.12, LangGraph, Gemini API (free tier, AI Studio), Neon Postgres,
+  BigQuery sandbox, sqlglot, Pydantic, Langfuse Cloud (Hobby), Streamlit, Hugging Face Spaces
+  (Docker), GitHub Issues API, GitHub Actions. Mengganti komponen stack MUST dicatat di plan
+  fitur beserta alasannya.
+- Secret MUST disimpan di environment variable, Secrets Hugging Face Space, atau GitHub
+  Secrets. Secret DILARANG di-commit; `.env` sudah ada di `.gitignore`. Aplikasi MUST
+  memvalidasi keberadaan secret wajib saat start dan gagal dengan pesan jelas.
+- Kredensial dipisah: service account baca untuk agen, kredensial tulis staging hanya untuk
+  Executor.
+- Semua input dari luar (input UI, respons API, output LLM) MUST divalidasi di batas sistem.
+- UI MUST membatasi jumlah run per jam untuk melindungi kuota free tier.
+- Live demo dan data BigQuery MUST tetap hidup sampai 8 Januari 2027 (akhir penjurian).
+
+## Alur Kerja Pengembangan dan Quality Gate
+
+- Tiap fase rencana kerja menjadi satu fitur Spec Kit: `/speckit-specify` → (`/speckit-clarify`)
+  → `/speckit-plan` → `/speckit-tasks` → (`/speckit-analyze`) → `/speckit-implement`.
+- Gerbang fase: 16 Des (Diff menemukan 6 jenis anomali), 23 Des (run end-to-end lokal),
+  29 Des (live demo stabil), 30 Des (submit). Bila gerbang 23 Des meleset, ruang lingkup MUST
+  dipotong menjadi 4 jenis anomali dan Reporter ditunda.
+- Fitur dibekukan 27 Desember 2026; setelahnya hanya perbaikan bug, deploy, benchmark, video.
+- Commit memakai format `<type>(<scope>): <deskripsi>` (feat, fix, refactor, docs, test, chore,
+  perf, ci). Commit dan push hanya atas permintaan pemilik repo.
+- Sebelum merge, perubahan MUST direview; kode yang menyentuh guardrail SQL, kredensial, atau
+  input pengguna MUST melalui review keamanan. Temuan CRITICAL memblokir merge.
+- CI MUST menjalankan lint, tes dengan ambang cakupan 80%, dan benchmark mini pada setiap push.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+- Constitution ini mengungguli praktik dan preferensi lain di repo. Bila bertentangan, ikuti
+  constitution atau amandemen dulu.
+- Setiap `plan.md` MUST memuat "Constitution Check" terhadap Prinsip I–VII; pelanggaran harus
+  dicatat di tabel Complexity Tracking beserta alasan dan alternatif yang ditolak.
+- Amandemen dilakukan lewat `/speckit-constitution`, dicatat dalam commit tersendiri
+  (`docs: amend constitution to vX.Y.Z ...`), dan disetujui pemilik repo.
+- Versi mengikuti semantic versioning: MAJOR untuk penghapusan atau pendefinisian ulang prinsip,
+  MINOR untuk prinsip atau bagian baru, PATCH untuk klarifikasi redaksi.
+- Kepatuhan ditinjau di setiap review PR dan sekali lagi sebelum submit 30 Desember 2026.
+- File instruksi runtime untuk agen AI (`CLAUDE.md`, `GEMINI.md`, `AGENTS.md`,
+  `.github/copilot-instructions.md`), bila dibuat, MUST konsisten dengan dokumen ini dan
+  merujuknya alih-alih menyalin isinya.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-10
