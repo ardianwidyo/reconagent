@@ -1,0 +1,35 @@
+{
+  "version": "1.5.1.dev0",
+  "integration_state_schema": 1,
+  "installed_integrations": [
+    "claude",
+    "gemini",
+    "opencode",
+    "copilot",
+    "agy"
+  ],
+  "integration_settings": {
+    "claude": {
+      "script": "ps",
+      "invoke_separator": "-"
+    },
+    "gemini": {
+      "script": "ps",
+      "invoke_separator": "."
+    },
+    "opencode": {
+      "script": "ps",
+      "invoke_separator": "."
+    },
+    "copilot": {
+      "script": "ps",
+      "invoke_separator": "-"
+    },
+    "agy": {
+      "script": "ps",
+      "invoke_separator": "-"
+    }
+  },
+  "integration": "claude",
+  "default_integration": "claude"
+}

@@ -1,0 +1,55 @@
+# --- Secrets & environment ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+secrets*.json
+
+# --- AI agent local state (keep shared speckit commands/skills tracked) ---
+# Claude Code
+.claude/settings.local.json
+.claude/.credentials.json
+.claude/todos/
+.claude/projects/
+CLAUDE.local.md
+
+# Gemini CLI
+.gemini/settings.json
+.gemini/oauth_creds.json
+.gemini/google_accounts.json
+.gemini/tmp/
+
+# opencode
+.opencode/node_modules/
+.opencode/auth.json
+.opencode/*.local.*
+
+# Antigravity / generic agents
+.agents/*.local.*
+.agents/cache/
+
+# GitHub Copilot / VS Code local
+.vscode/*.local.*
+
+# Spec Kit cache
+.specify/integrations/.cache/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.idea/
+
+# --- Common build / dependency output ---
+node_modules/
+dist/
+build/
+coverage/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
