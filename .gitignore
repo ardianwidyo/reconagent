@@ -53,3 +53,10 @@ __pycache__/
 .venv/
 venv/
 *.log
+
+# --- ReconAgent ---
+out/
+*.service-account.json
+.ruff_cache/
+.pytest_cache/
+.coverage

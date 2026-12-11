@@ -6,9 +6,10 @@ Panduan menjalankan dan memvalidasi fitur ini dari awal. Detail perintah ada di
 ## Prasyarat
 
 - Python 3.12 dan `uv`.
-- Akun Neon (free) dengan satu database. Isi `RECON_PG_ADMIN_DSN` dengan DSN pemilik database
-  (dari console Neon) untuk `recon db init`; perintah itu membuat role `recon_writer` dan
-  `recon_reader`, lalu Anda menyalin DSN kedua role ke `.env`.
+- Akun Neon (free) dengan satu database. Isi di `.env` tiga DSN: `RECON_PG_ADMIN_DSN` (pemilik
+  database, dari console Neon), serta `RECON_PG_WRITER_DSN` dan `RECON_PG_READER_DSN` dengan user
+  `recon_writer` / `recon_reader` dan password panjang pilihan Anda (Neon menolak password lemah).
+  `recon db init` membuat kedua role memakai password dari DSN tersebut.
 - Project Google Cloud **tanpa billing** dengan BigQuery sandbox aktif:
   1. Buat dataset `recon_wh` lewat console BigQuery (lokasi `asia-southeast2` atau `US`).
   2. Buat dua service account: loader dan reader. Di tingkat project beri keduanya

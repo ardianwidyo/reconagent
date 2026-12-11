@@ -27,7 +27,8 @@ Entry point: `uv run recon <group> <command> [options]`. Semua perintah:
 ### `recon db init`
 
 Membuat schema `pos` dan `truth`, tabel, role, dan grant di Postgres (memakai
-`RECON_PG_ADMIN_DSN`), serta tabel di dataset BigQuery `recon_wh` (memakai kredensial writer).
+`RECON_PG_ADMIN_DSN`; password role diambil dari `RECON_PG_WRITER_DSN` dan
+`RECON_PG_READER_DSN`), serta tabel di dataset BigQuery `recon_wh` (memakai kredensial writer).
 Dataset harus sudah dibuat manual karena service account loader hanya punya akses tingkat
 dataset; bila belum ada, perintah gagal dengan pesan yang menjelaskan langkahnya. Idempoten.
 

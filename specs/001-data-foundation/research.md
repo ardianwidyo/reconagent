@@ -25,8 +25,10 @@ Setiap keputusan ditulis dengan format Decision / Rationale / Alternatives consi
 
 ## R2. Satu set SQL untuk tiga dialek (Postgres, BigQuery, tes lokal)
 
-- **Decision**: Tulis query Profiler dan query bukti sekali dalam dialek netral, lalu
-  transpile dengan **sqlglot** ke `postgres` dan `bigquery`. Tes unit dan integrasi lokal memakai
+- **Decision**: Query Profiler dan query bukti dibangun oleh satu modul (`profiler/queries.py`);
+  hanya ekspresi waktu WIB yang berbeda per dialek, dan setiap hasil divalidasi dengan **sqlglot**
+  (rencana awal transpile otomatis dibatalkan karena penanganan zona waktunya tidak andal). Tes unit
+  dan integrasi lokal memakai
   **DuckDB in-memory** (dependency dev saja) sebagai pengganti kedua sisi.
 - **Rationale**: sqlglot sudah wajib di stack (validasi SQL). DuckDB membuat tes Profiler/Diff
   cepat, deterministik, tanpa jaringan dan tanpa kuota, sehingga cakupan 80% realistis.
@@ -141,7 +143,7 @@ Semua ambang adalah konstanta bernama di `diff/thresholds.py`.
 | `date_shift_pair` | (outlet, produk, H) negatif dan (outlet, produk, H+1) positif dengan nilai absolut sama persis |
 | `missing_batch` | outlet-tanggal punya transaksi di sumber, 0 baris di warehouse |
 | `offsetting_outlets` | Total jaringan per tanggal-produk sama, dan ada dua outlet dengan selisih berlawanan tanda dan nilai absolut sama |
-| `small_widespread` | ≥ 50% outlet-hari berselisih, dan setiap |selisih| ≤ 0,1% dari nilai sumbernya |
+| `small_widespread` | ≥ 50% outlet-hari memiliki selisih kecil (≥ Rp1 dan ≤ 0,1% dari nilai sumbernya); outlet-hari dengan selisih besar akibat anomali lain tidak membatalkan petunjuk |
 
 Timezone **tidak** menghasilkan pasangan bernilai sama: selisih hari D adalah
 `dini_hari(D+1) − dini_hari(D)`, kecil dan tersebar di semua outlet; pembedanya adalah

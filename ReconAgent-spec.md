@@ -198,3 +198,4 @@ Submit paling lambat 30 Desember malam WIB. Deadline 31 Desember kemungkinan men
 | Diagnosis LLM tidak konsisten | Petunjuk deterministik dihitung dulu oleh kode; LLM memilih dari kandidat penyebab yang sudah ada buktinya |
 | Waktu habis untuk fitur | Fitur dibekukan 27 Desember; sisa waktu hanya untuk deploy, benchmark, dan video |
 | Kredensial bocor di repo publik | Semua rahasia di Secrets HF Space dan GitHub; `.env` masuk `.gitignore` sejak commit pertama |
+| BigQuery sandbox tidak mendukung DML (`INSERT`/`DELETE`/`MERGE`) maupun streaming | Pipeline memakai load job dan `CREATE OR REPLACE TABLE AS SELECT`. Sebelum Fase 3, constitution perlu diamandemen agar Executor menerapkan koreksi dengan cara yang sama (lihat `specs/001-data-foundation/research.md` R1) |
