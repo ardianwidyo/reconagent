@@ -6,16 +6,25 @@
 
 - Agen berbasis LLM (Profiler, Diff, Root Cause, Fix Proposer, Verifier, Reporter) MUST hanya
   memakai kredensial baca untuk Neon Postgres dan BigQuery.
-- Satu-satunya jalur tulis data adalah modul Executor (kode, bukan LLM), dan hanya ke dataset
-  staging. Executor MUST menolak SQL yang belum berstatus "disetujui" oleh manusia di UI.
-- Setiap SQL dari agen MUST divalidasi dengan `sqlglot`: query agen hanya `SELECT`; usulan
-  koreksi hanya `INSERT`, `DELETE`, atau `MERGE` dengan target dataset staging. SQL lain ditolak
-  sebelum dieksekusi.
+- Satu-satunya jalur tulis data bisnis adalah modul Executor (kode, bukan LLM), dan hanya ke
+  dataset staging (melalui *load job* atau `CREATE OR REPLACE TABLE ... AS SELECT`, kompatibel
+  dengan BigQuery sandbox tanpa DML). Executor MUST menolak koreksi yang belum berstatus
+  "disetujui" oleh manusia di UI.
+- Penyimpanan status run orkestrator (schema `recon.*` di Postgres) MUST hanya ditulis oleh kode
+  orkestrator deterministik dengan query terparameterisasi, tidak pernah dari SQL buatan LLM.
+- Setiap SQL dari agen MUST divalidasi dengan `sqlglot`: query investigasi agen hanya `SELECT`;
+  usulan koreksi hanya `CREATE OR REPLACE TABLE ... AS SELECT` dengan target tabel staging pada
+  dataset warehouse (di mana isi `SELECT` di dalamnya tervalidasi hanya-baca) atau query `SELECT`
+  ekstraksi batch sumber untuk `backfill_batch` ke tabel staging. Pernyataan lain (termasuk DML
+  `INSERT`/`DELETE`/`MERGE`, DDL destruktif, atau target di luar staging) MUST ditolak sebelum
+  diuji maupun dieksekusi.
 - Setiap query BigQuery MUST di-*dry-run* lebih dulu; query yang memindai melebihi batas byte
   yang dikonfigurasi MUST ditolak.
 
 Rasional: nilai utama ReconAgent adalah "otonom tapi aman". Satu penulisan tanpa persetujuan
-merusak klaim itu dan berisiko merusak data.
+merusak klaim itu dan berisiko merusak data. Pemakaian pola CTAS staging-only dan `backfill_batch`
+menjaga keamanan tersebut sekaligus mematuhi batasan BigQuery sandbox gratis tanpa DML (biaya Rp0)
+serta memungkinkan simulasi baca-saja oleh Verifier.
 
 ### II. Angka Deterministik, LLM Hanya Menalar
 
@@ -140,4 +149,4 @@ lomba berarti diskualifikasi.
   `.github/copilot-instructions.md`), bila dibuat, MUST konsisten dengan dokumen ini dan
   merujuknya alih-alih menyalin isinya.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-10
+**Version**: 1.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-11
