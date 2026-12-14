@@ -23,6 +23,7 @@ from reconagent.domain.agents import (
 from reconagent.domain.findings import DateRange, DiffResult, Profile, ProfileRequest
 from reconagent.domain.runs import (
     MAX_VERIFIER_RETRIES,
+    RunOrigin,
     RunRecord,
     RunStatus,
     StepName,
@@ -47,6 +48,7 @@ class GraphContext:
 
 class ReconState(TypedDict, total=False):
     run_id: str
+    origin: RunOrigin
     request: ProfileRequest
     next_step: StepName
     status: RunStatus
@@ -79,6 +81,10 @@ def run_reconciliation_graph(
         sleep=ctx.sleep,
     )
     graph = _build_graph(ctx, runner, budget)
+    # Visible before the first step finishes, so a UI can follow the run by its id.
+    ctx.store.save_run(
+        _state_to_record(initial_state, ctx.budget_config, budget), _snapshot(initial_state)
+    )
     final_state: ReconState = graph.invoke(initial_state)
     record = _state_to_record(final_state, ctx.budget_config, budget)
     ctx.store.save_run(record, _snapshot(final_state))
@@ -361,6 +367,7 @@ def _state_to_record(state: ReconState, config: BudgetConfig, budget: RunBudget)
     diff = state.get("diff_result")
     return RunRecord(
         run_id=state["run_id"],
+        origin=state.get("origin", "cli"),
         range=DateRange(start=req.start_date, end=req.end_date),
         scenario_id=diff.scenario_id if diff else None,
         status=state.get("status", "running"),

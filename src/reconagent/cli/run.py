@@ -1,18 +1,28 @@
 """CLI commands for Phase 2: `recon run` and `recon gate-agents`."""
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import typer
 
-from reconagent.agents.service import get_run, list_runs, resume_run, start_run
+from reconagent.agents.service import (
+    AgentDependencies,
+    get_run,
+    list_runs,
+    resume_run,
+    start_run,
+)
 from reconagent.cli import context
 from reconagent.cli.output import emit, guarded
+from reconagent.demo.replay import build_replay
 from reconagent.domain.findings import ProfileRequest
 from reconagent.domain.runs import RunRecord
 from reconagent.errors import ConfigError, GateFailed, ReconError
+from reconagent.executor.approval import approve, attach_fingerprint, reject
+from reconagent.executor.service import execute_run
 from reconagent.gate.agent_runner import run_agent_gate
+from reconagent.reporter.service import REPORTABLE, report_run
 
 app = typer.Typer(no_args_is_help=True, help="Autonomous reconciliation runs (Phase 2).")
 
@@ -40,11 +50,35 @@ def _format_run(record: RunRecord) -> str:
             f"verdict: {record.verdict.status} "
             f"(remaining_discrepancies={record.verdict.simulated_remaining_discrepancies})"
         )
+    lines.extend(_format_decision(record))
     if record.trace_url:
         lines.append(f"trace: {record.trace_url}")
     if record.error_message:
         lines.append(f"error: {record.error_message}")
     return "\n".join(lines)
+
+
+def _format_decision(record: RunRecord) -> list[str]:
+    lines = []
+    if record.approval is not None:
+        reason = f", reason={record.approval.reason}" if record.approval.reason else ""
+        lines.append(
+            f"approval: {record.approval.decision} (source={record.approval.source}{reason})"
+        )
+    if record.execution is not None:
+        lines.append(f"execution: {record.execution.status}")
+        if record.execution.failure_reason:
+            lines.append(f"failure: {record.execution.failure_reason}")
+    if record.report is not None:
+        url = f" {record.report.issue_url}" if record.report.issue_url else ""
+        lines.append(f"report: {record.report.status}{url}")
+    return lines
+
+
+def _ready_for_approval(deps: AgentDependencies, record: RunRecord) -> RunRecord:
+    if record.status != "awaiting_approval":
+        return record
+    return attach_fingerprint(deps.store, record, deps.warehouse)
 
 
 def _parse_date(raw: str, flag: str) -> date:
@@ -67,7 +101,8 @@ def run_start(
         end_date=_parse_date(end, "--end"),
     )
     cfg = context.settings()
-    record = start_run(context.agent_dependencies(cfg), request)
+    deps = context.agent_dependencies(cfg)
+    record = _ready_for_approval(deps, start_run(deps, request))
     payload = record.model_dump(mode="json")
     _write_json(out, payload)
     emit(ctx, payload, _format_run(record))
@@ -83,12 +118,73 @@ def run_resume(
     out: Path | None = typer.Option(None, "--out", help="Write RunRecord JSON to file."),
 ) -> None:
     cfg = context.settings()
-    record = resume_run(context.agent_dependencies(cfg), run_id)
+    deps = context.agent_dependencies(cfg)
+    record = _ready_for_approval(deps, resume_run(deps, run_id))
     payload = record.model_dump(mode="json")
     _write_json(out, payload)
     emit(ctx, payload, _format_run(record))
     if record.status == "failed":
         raise ReconError(record.error_message or f"run {record.run_id} failed")
+
+
+@app.command("approve")
+@guarded
+def run_approve(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Run waiting for approval."),
+    no_report: bool = typer.Option(False, "--no-report", help="Do not open an issue."),
+) -> None:
+    cfg = context.settings()
+    # Build first: a missing credential must not leave the run approved but never executed.
+    deps = context.executor_dependencies(cfg)
+    approve(deps.store, run_id, "cli", datetime.now(UTC))
+    record = execute_run(deps, run_id)
+    if record.status in REPORTABLE:
+        record = report_run(context.reporter_dependencies(cfg), run_id, enabled=not no_report)
+    emit(ctx, record.model_dump(mode="json"), _format_run(record))
+    if record.status == "execution_failed":
+        raise ReconError(record.error_message or f"execution of {run_id} failed")
+
+
+@app.command("report")
+@guarded
+def run_report(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Resolved or unresolved run."),
+) -> None:
+    """Open the GitHub issue, or retry after a failure. Never opens a second one."""
+    cfg = context.settings()
+    cfg.require_reporter()
+    record = report_run(context.reporter_dependencies(cfg), run_id)
+    emit(ctx, record.model_dump(mode="json"), _format_run(record))
+    if record.report.status == "failed":
+        raise ReconError(record.report.error_message or "the issue could not be created")
+
+
+@app.command("reject")
+@guarded
+def run_reject(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Run waiting for approval."),
+    reason: str | None = typer.Option(None, "--reason", help="Why (max 500 characters)."),
+) -> None:
+    cfg = context.settings()
+    record = reject(context.run_store(cfg), run_id, "cli", reason, datetime.now(UTC))
+    emit(ctx, record.model_dump(mode="json"), _format_run(record))
+
+
+@app.command("export")
+@guarded
+def run_export(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Resolved or unresolved run."),
+    out: Path = typer.Option(..., "--out", help="Replay file, e.g. app/replay/name.json."),
+) -> None:
+    cfg = context.settings()
+    record = get_run(context.run_store(cfg), run_id)
+    replay = build_replay(record, cfg.secrets())
+    _write_json(out, replay.model_dump(mode="json"))
+    emit(ctx, {"run_id": run_id, "path": str(out)}, f"exported {run_id} to {out}")
 
 
 @app.command("show")

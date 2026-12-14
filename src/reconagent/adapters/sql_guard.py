@@ -60,6 +60,9 @@ def validate_fix_sql(sql: str, dialect: str, dataset: str) -> str:
     )
     if not valid_target:
         raise SqlGuardError(f"fix target must be {dataset}.{STAGING_TABLE_NAME}")
+    # OPTIONS, PARTITION BY and the like are never dry-run or simulated, so none may pass.
+    if statement.args.get("properties"):
+        raise SqlGuardError("table options and partitioning are not allowed")
     select = statement.expression
     if not isinstance(select, exp.Select):
         raise SqlGuardError("CREATE OR REPLACE TABLE must wrap a SELECT query")

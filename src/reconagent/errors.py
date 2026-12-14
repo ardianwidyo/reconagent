@@ -39,3 +39,27 @@ class LLMError(ReconError):
 
 class RunStateError(ReconError):
     """Raised on invalid run lookup or attempt to resume a terminal run."""
+
+
+class ExecutionError(ReconError):
+    """A correction could not be applied (validation or service failure)."""
+
+
+class StaleApprovalError(ExecutionError):
+    """The staged data changed after the correction was verified."""
+
+
+class ReporterError(ReconError):
+    """The issue tracker could not be reached or refused the request."""
+
+
+class DemoBusyError(ReconError):
+    """Another state-changing demo operation holds the lock."""
+
+
+class QuotaExceededError(ReconError):
+    """The hourly limit of demo runs is used up."""
+
+    def __init__(self, message: str, quota: object | None = None) -> None:
+        super().__init__(message)
+        self.quota = quota

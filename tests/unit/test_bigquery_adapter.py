@@ -2,8 +2,9 @@ from decimal import Decimal
 
 import pytest
 from google.api_core import exceptions as gexc
+from google.cloud import bigquery
 
-from reconagent.adapters.bigquery import BigQueryReader, BigQueryWriter
+from reconagent.adapters.bigquery import BigQueryReader, BigQueryWriter, build_client
 from reconagent.errors import SqlGuardError, WarehouseError
 
 
@@ -123,3 +124,31 @@ def test_ctas_falls_back_to_destination_when_ddl_refused():
     assert sql.strip().upper().startswith("SELECT")
     assert config.destination is not None
     assert config.write_disposition == "WRITE_TRUNCATE"
+
+
+def test_append_rows_uses_an_appending_load_job():
+    client = FakeClient()
+    row = {"transaction_id": "t1", "amount": Decimal("10.50")}
+    assert writer(client).append_rows("stg_pos_transactions", [row]) == 1
+    rows, table, config = client.loads[0]
+    assert table == "recon_wh.stg_pos_transactions"
+    assert rows == [{"transaction_id": "t1", "amount": "10.50"}]
+    assert config.write_disposition == "WRITE_APPEND"
+
+
+def test_append_rows_with_nothing_to_add_runs_no_job():
+    client = FakeClient()
+    assert writer(client).append_rows("stg_pos_transactions", []) == 0
+    assert client.loads == []
+
+
+def test_service_account_json_builds_a_client(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        bigquery.Client, "from_service_account_info",
+        classmethod(lambda cls, info, project: seen.update(info=info, project=project) or "c"),
+    )
+    assert build_client("p", None, '{"type": "service_account"}') == "c"
+    assert seen == {"info": {"type": "service_account"}, "project": "p"}
+    with pytest.raises(WarehouseError, match="cannot load credentials"):
+        build_client("p", None, "not json")

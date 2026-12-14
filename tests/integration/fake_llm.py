@@ -74,6 +74,9 @@ class RecordingTracer:
         trace_id = f"trace_{run_id}"
         return trace_id, f"{self._prefix}{trace_id}"
 
+    def resume_trace(self, trace_id: str, trace_url: str | None) -> None:
+        self.events.append(RecordedEvent("trace_resume", trace_id, {"url": trace_url}))
+
     def log_span(self, name: str, metadata: dict[str, Any]) -> None:
         self.events.append(RecordedEvent("span", name, dict(metadata)))
 

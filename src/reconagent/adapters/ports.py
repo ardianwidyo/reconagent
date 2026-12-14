@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from reconagent.domain.master import Outlet, Product
@@ -57,6 +58,8 @@ class WarehouseWriter(WarehouseReader, Protocol):
 
     def execute_ctas(self, sql: str) -> None: ...
 
+    def append_rows(self, table: str, rows: Sequence[Row]) -> int: ...
+
 
 class TruthStore(Protocol):
     def save(self, record: ScenarioRecord) -> None: ...
@@ -85,9 +88,23 @@ class RunStore(Protocol):
 
     def list_runs(self, limit: int = 20) -> list[RunRecord]: ...
 
+    def transition(
+        self,
+        run_id: str,
+        expected_status: str,
+        new_record: RunRecord,
+        snapshot: dict[str, Any],
+        *,
+        expected_report_attempts: int | None = None,
+    ) -> RunRecord: ...
+
+    def count_demo_runs(self, since: datetime) -> tuple[int, datetime | None]: ...
+
 
 class Tracer(Protocol):
     def start_trace(self, run_id: str, metadata: dict[str, Any]) -> tuple[str, str | None]: ...
+
+    def resume_trace(self, trace_id: str, trace_url: str | None) -> None: ...
 
     def log_span(self, name: str, metadata: dict[str, Any]) -> None: ...
 

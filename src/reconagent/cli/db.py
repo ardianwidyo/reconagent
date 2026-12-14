@@ -80,6 +80,11 @@ def init(ctx: typer.Context) -> None:
             verify_reader(connection)
     except psycopg.Error as error:
         raise SourceError(f"source side: {error}") from error
-    client = build_client(config.bq_project, config.bq_writer_credentials)
+    document = config.bq_writer_credentials_json
+    client = build_client(
+        config.bq_project,
+        config.bq_writer_credentials,
+        document.get_secret_value() if document else None,
+    )
     init_warehouse(BigQueryWriter(client, config.bq_dataset, config.bq_max_scan_bytes))
     emit(ctx, {"initialised": True}, "Database objects are ready.")

@@ -127,5 +127,39 @@ CREATE TABLE IF NOT EXISTS recon.findings (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
-GRANT USAGE ON SCHEMA recon TO recon_writer;
+-- Phase 3: demo UI, approval and execution (re-runnable on an existing Phase 2 database).
+ALTER TABLE recon.runs ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'cli';
+ALTER TABLE recon.runs DROP CONSTRAINT IF EXISTS runs_origin_check;
+ALTER TABLE recon.runs ADD CONSTRAINT runs_origin_check CHECK (origin IN ('cli', 'demo', 'bench'));
+ALTER TABLE recon.runs DROP CONSTRAINT IF EXISTS runs_status_check;
+ALTER TABLE recon.runs ADD CONSTRAINT runs_status_check CHECK (status IN (
+    'running', 'clean', 'awaiting_approval', 'needs_manual_investigation', 'budget_exceeded',
+    'failed', 'rejected', 'approved', 'executing', 'resolved', 'unresolved', 'execution_failed'
+));
+ALTER TABLE recon.steps DROP CONSTRAINT IF EXISTS steps_step_name_check;
+ALTER TABLE recon.steps ADD CONSTRAINT steps_step_name_check CHECK (step_name IN (
+    'profiler_diff', 'root_cause', 'fix_proposer', 'verifier',
+    'approval', 'executor', 'rereconcile', 'reporter'
+));
+CREATE INDEX IF NOT EXISTS runs_origin_created ON recon.runs (origin, created_at);
+
+-- One row: the demo allows one state-changing operation at a time.
+CREATE TABLE IF NOT EXISTS recon.demo_lock (
+    id smallint PRIMARY KEY CHECK (id = 1),
+    holder text,
+    operation text CHECK (operation IN ('inject', 'run', 'execute', 'reset')),
+    run_id text,
+    acquired_at timestamptz,
+    expires_at timestamptz
+);
+INSERT INTO recon.demo_lock (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Accepted data loads, so inject and reset can be rate limited across restarts.
+CREATE TABLE IF NOT EXISTS recon.demo_event (
+    operation text NOT NULL CHECK (operation IN ('inject', 'reset')),
+    at timestamptz NOT NULL
+);
+
+GRANT USAGE ON SCHEMA recon TO recon_writer, recon_reader;
+GRANT SELECT ON recon.demo_lock TO recon_reader;
 GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA recon TO recon_writer;

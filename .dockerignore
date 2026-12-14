@@ -1,0 +1,30 @@
+# Secrets must never enter the image.
+**/.env*
+**/*.pem
+**/*.key
+**/*service-account*.json
+**/*credentials*.json
+**/secrets*.json
+
+.git
+.github
+.venv
+out
+bench
+tests
+specs
+docs
+deploy
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.coverage
+
+# Agent tooling
+.agent*
+.claude
+.gemini
+.opencode
+.specify
+.vscode

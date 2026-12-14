@@ -22,3 +22,5 @@ jobs:
       - run: uv run pytest
       - name: Mini benchmark (gate, 1 seed, DuckDB)
         run: uv run pytest tests/integration/test_gate.py --no-cov
+      - name: Mini benchmark (end to end, 1 seed, DuckDB) and UI tests
+        run: uv run pytest tests/integration/test_bench_runner.py tests/ui --no-cov

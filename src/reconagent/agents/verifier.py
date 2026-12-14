@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
+from reconagent.adapters.correction_guard import check_correction
 from reconagent.adapters.ports import SourceReader, WarehouseReader
 from reconagent.adapters.sql_guard import extract_fix_select, validate_select
 from reconagent.diff.compare import compare
@@ -13,7 +14,7 @@ from reconagent.domain.agents import (
     RootCauseFinding,
     VerificationVerdict,
 )
-from reconagent.domain.findings import EvidenceQuery, Profile, ProfileCell
+from reconagent.domain.findings import DateRange, EvidenceQuery, Profile, ProfileCell
 from reconagent.errors import ReconError
 
 
@@ -26,7 +27,8 @@ def verify_proposal(
 ) -> VerificationVerdict:
     reasons: list[str] = []
     evidence_ok = _check_evidence(source, warehouse, finding, reasons)
-    dry_run_ok = _check_actions(source, warehouse, proposal, reasons)
+    period = DateRange(start=profile.request.start_date, end=profile.request.end_date)
+    dry_run_ok = _check_actions(source, warehouse, proposal, period, reasons)
     if not dry_run_ok:
         return VerificationVerdict(
             status="rejected",
@@ -102,6 +104,7 @@ def _check_actions(
     source: SourceReader,
     warehouse: WarehouseReader,
     proposal: FixProposal,
+    period: DateRange,
     reasons: list[str],
 ) -> bool:
     ok = True
@@ -115,7 +118,14 @@ def _check_actions(
         except ReconError as error:
             reasons.append(f"Fix action validation/dry-run failed: {error}")
             ok = False
-    return ok
+    if not ok:
+        return False
+    try:
+        check_correction(proposal.actions, warehouse, period)
+    except ReconError as error:
+        reasons.append(f"Fix would damage staging data: {error}")
+        return False
+    return True
 
 
 def _simulate_warehouse(

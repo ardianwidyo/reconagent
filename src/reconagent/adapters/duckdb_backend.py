@@ -132,5 +132,12 @@ class DuckDbBackend:
             self._insert(f"{self.dataset}.{table}", columns,
                          [[row[c] for c in columns] for row in rows])
 
+    def append_rows(self, table: str, rows: Sequence[Row]) -> int:
+        if rows:
+            columns = tuple(rows[0])
+            self._insert(f"{self.dataset}.{table}", columns,
+                         [[row[c] for c in columns] for row in rows])
+        return len(rows)
+
     def execute_ctas(self, sql: str) -> None:
         self._db.execute(sql)

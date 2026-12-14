@@ -80,3 +80,16 @@ def test_missing_dataset_has_a_helpful_message():
     writer = BigQueryWriter(MissingDatasetClient(), "recon_wh", 1000, sleep=lambda _: None)
     with pytest.raises(WarehouseError, match="create it first"):
         writer.execute_ddl("CREATE TABLE IF NOT EXISTS `recon_wh.x` (a INT64)")
+
+
+def test_postgres_script_is_safe_to_run_twice():
+    script = db._ddl("postgres.sql")
+    for line in script.splitlines():
+        if line.startswith("CREATE TABLE") or line.startswith("CREATE INDEX"):
+            assert "IF NOT EXISTS" in line, line
+        if "ADD COLUMN" in line:
+            assert "ADD COLUMN IF NOT EXISTS" in line, line
+    for name in [w.split()[0] for w in script.split("ADD CONSTRAINT ")[1:]]:
+        assert f"DROP CONSTRAINT IF EXISTS {name};" in script, name
+    assert "ON CONFLICT (id) DO NOTHING" in script
+    assert script.index("recon.demo_lock (") < script.index("ON ALL TABLES IN SCHEMA recon")

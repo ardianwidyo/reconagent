@@ -16,7 +16,7 @@ FULL = dict(
 
 
 def test_factories_build_the_matching_adapters(monkeypatch):
-    monkeypatch.setattr(context, "build_client", lambda project, path: object())
+    monkeypatch.setattr(context, "build_client", lambda project, path, json: object())
     config = Settings(_env_file=None, **FULL)
     assert isinstance(context.source_writer(config), PostgresWriter)
     assert type(context.source_reader(config)) is PostgresReader

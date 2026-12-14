@@ -11,7 +11,7 @@ from reconagent.agents.budget import RunBudget
 from reconagent.agents.graph import GraphContext, ReconState, run_reconciliation_graph
 from reconagent.domain.agents import BudgetConfig
 from reconagent.domain.findings import Profile, ProfileRequest
-from reconagent.domain.runs import TERMINAL_RUN_STATUSES, RunRecord
+from reconagent.domain.runs import TERMINAL_RUN_STATUSES, RunOrigin, RunRecord
 from reconagent.errors import RunStateError
 
 
@@ -28,15 +28,30 @@ class AgentDependencies:
     sleep: Any = time.sleep
 
 
-def start_run(deps: AgentDependencies, request: ProfileRequest) -> RunRecord:
-    run_id = f"run_{uuid.uuid4().hex[:12]}"
+def new_run_id() -> str:
+    return f"run_{uuid.uuid4().hex[:12]}"
+
+
+def start_run(
+    deps: AgentDependencies,
+    request: ProfileRequest,
+    *,
+    run_id: str | None = None,
+    origin: RunOrigin = "cli",
+) -> RunRecord:
+    run_id = run_id or new_run_id()
     now = datetime.now(UTC)
     trace_id, trace_url = deps.tracer.start_trace(
         run_id,
-        {"start_date": request.start_date.isoformat(), "end_date": request.end_date.isoformat()},
+        {
+            "start_date": request.start_date.isoformat(),
+            "end_date": request.end_date.isoformat(),
+            "origin": origin,
+        },
     )
     initial: ReconState = {
         "run_id": run_id,
+        "origin": origin,
         "request": request,
         "next_step": "profiler_diff",
         "status": "running",
@@ -75,6 +90,7 @@ def resume_run(deps: AgentDependencies, run_id: str) -> RunRecord:
         trace_id, trace_url = deps.tracer.start_trace(run_id, {"resumed": True})
     resumed: ReconState = {
         "run_id": record.run_id,
+        "origin": record.origin,
         "request": request,
         "next_step": snapshot.get("next_step", "profiler_diff"),
         "status": "running",

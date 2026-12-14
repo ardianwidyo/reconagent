@@ -1,5 +1,6 @@
 """BigQuery adapter: every query is dry-run and byte-capped; writes use load jobs and CTAS."""
 
+import json
 import time
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
@@ -35,8 +36,14 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-def build_client(project: str, credentials_path: str) -> bigquery.Client:
+def build_client(
+    project: str, credentials_path: str | None, credentials_json: str | None = None
+) -> bigquery.Client:
+    """Key file locally; the document itself on hosts that only offer env secrets."""
     try:
+        if credentials_json:
+            info = json.loads(credentials_json)
+            return bigquery.Client.from_service_account_info(info, project=project)
         return bigquery.Client.from_service_account_json(credentials_path, project=project)
     except (OSError, ValueError) as error:
         kind = type(error).__name__
@@ -93,8 +100,16 @@ class BigQueryReader:
 
 class BigQueryWriter(BigQueryReader):
     def replace_table(self, table: str, rows: Sequence[Row]) -> None:
+        self._load(table, rows, "WRITE_TRUNCATE")
+
+    def append_rows(self, table: str, rows: Sequence[Row]) -> int:
+        if rows:
+            self._load(table, rows, "WRITE_APPEND")
+        return len(rows)
+
+    def _load(self, table: str, rows: Sequence[Row], disposition: str) -> None:
         config = bigquery.LoadJobConfig(
-            write_disposition="WRITE_TRUNCATE",
+            write_disposition=disposition,
             source_format="NEWLINE_DELIMITED_JSON",
             schema=[bigquery.SchemaField(name, kind) for name, kind in TABLE_SCHEMAS[table]],
         )

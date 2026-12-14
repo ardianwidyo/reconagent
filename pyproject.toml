@@ -13,6 +13,8 @@ dependencies = [
     "langgraph>=0.3",
     "google-genai>=1.0",
     "langfuse>=2.50",
+    "streamlit>=1.40",
+    "httpx>=0.27",
 ]
 
 [project.scripts]

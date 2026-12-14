@@ -2,7 +2,7 @@
 
 import typer
 
-from reconagent.cli import analyze, anomaly, data, db, gate, scenario
+from reconagent.cli import analyze, anomaly, bench, data, db, demo, gate, health, scenario
 from reconagent.cli import run as run_cli
 from reconagent.cli.context import Options
 
@@ -12,10 +12,13 @@ app.add_typer(data.app, name="data")
 app.add_typer(anomaly.app, name="anomaly")
 app.add_typer(scenario.app, name="scenario")
 app.add_typer(run_cli.app, name="run")
+app.add_typer(demo.app, name="demo")
+app.add_typer(bench.app, name="bench")
 app.command("profile")(analyze.profile)
 app.command("diff")(analyze.diff)
 app.command("gate")(gate.gate)
 app.command("gate-agents")(run_cli.gate_agents)
+app.command("health")(health.health)
 
 
 @app.callback()

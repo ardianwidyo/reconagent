@@ -225,3 +225,16 @@ def test_two_anomaly_combo_verified_to_zero_delta():
     run = start_run(deps, REQ)
     assert run.status == "awaiting_approval"
     assert run.verdict is not None and run.verdict.simulated_remaining_discrepancies == 0
+
+
+def test_caller_supplied_run_id_and_origin_are_stored():
+    db, _ = _setup(())
+    store = MemoryRunStore()
+    deps = AgentDependencies(
+        source=db, warehouse=db, llm=FakeLLMClient([]), store=store, tracer=RecordingTracer(),
+        primary_model="gemini-2.5-flash", fallback_model="gemini-2.5-flash-lite",
+        budget=BudgetConfig(),
+    )
+    run = start_run(deps, REQ, run_id="run_abcdef012345", origin="demo")
+    assert (run.run_id, run.origin) == ("run_abcdef012345", "demo")
+    assert store.get_run("run_abcdef012345")[0].origin == "demo"

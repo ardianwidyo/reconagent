@@ -1,18 +1,25 @@
 """CLI integration tests for `recon run` and `recon gate-agents` (T042)."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
+from executor_support import executor_deps
+from fake_github import FakeGitHub
 from fake_llm import FakeLLMClient, RecordingTracer
+from phase3_support import REQUEST, agent_deps, build_scenario
+from test_agent_graph import _scripted_llm
 from typer.testing import CliRunner
 
+from reconagent.adapters.demo_lock import MemoryDemoLock
 from reconagent.adapters.duckdb_backend import DuckDbBackend
+from reconagent.adapters.github_issues import GitHubIssues
 from reconagent.adapters.ports import LLMResponse
 from reconagent.adapters.run_store import MemoryRunStore
 from reconagent.agents.service import AgentDependencies
 from reconagent.cli import context
 from reconagent.cli.main import app
 from reconagent.config import Settings
+from reconagent.demo.service import DemoDependencies
 from reconagent.domain.agents import BudgetConfig
 from reconagent.domain.scenario import GenerationConfig, ScenarioSpec
 from reconagent.pipeline.service import generate_source, load_scenario
@@ -142,3 +149,119 @@ def test_cli_gate_agents_reports_failures_and_exits_3(monkeypatch, tmp_path):
     assert report["anomaly_total"] == 6
     assert report["clean_total"] == 1
     assert report["false_alarm_count"] == 0
+
+
+def test_cli_start_prepares_approval_and_reject_records_the_reason(monkeypatch):
+    scenario = build_scenario("duplicate")
+    llm = _scripted_llm("duplicate", scenario.truth)
+    _patch_cli(monkeypatch, scenario.db, scenario.store, lambda: llm)
+
+    started = RUNNER.invoke(
+        app,
+        ["--json", "run", "start", "--start", REQUEST.start_date.isoformat(),
+         "--end", REQUEST.end_date.isoformat()],
+    )
+    assert started.exit_code == 0, started.output
+    data = json.loads(started.stdout)
+    assert data["staging_fingerprint"]["row_count"] > 0
+
+    rejected = RUNNER.invoke(app, ["run", "reject", data["run_id"], "--reason", "wrong source"])
+    assert rejected.exit_code == 0, rejected.output
+    assert "approval: reject (source=cli, reason=wrong source)" in rejected.stdout
+
+    again = RUNNER.invoke(app, ["run", "reject", data["run_id"]])
+    assert again.exit_code == 1
+
+
+def test_cli_approve_executes_and_leaves_no_difference(monkeypatch):
+    scenario = build_scenario("duplicate")
+    llm = _scripted_llm("duplicate", scenario.truth)
+    _patch_cli(monkeypatch, scenario.db, scenario.store, lambda: llm)
+    monkeypatch.setattr(
+        context, "executor_dependencies", lambda _cfg: executor_deps(scenario)
+    )
+    started = RUNNER.invoke(
+        app,
+        ["--json", "run", "start", "--start", REQUEST.start_date.isoformat(),
+         "--end", REQUEST.end_date.isoformat()],
+    )
+    run_id = json.loads(started.stdout)["run_id"]
+
+    approved = RUNNER.invoke(app, ["run", "approve", run_id])
+    assert approved.exit_code == 0, approved.output
+    assert "execution: resolved" in approved.stdout
+
+    again = RUNNER.invoke(app, ["run", "approve", run_id])
+    assert again.exit_code == 1
+
+
+def test_cli_export_reset_and_unlock(monkeypatch, tmp_path):
+    scenario = build_scenario("duplicate")
+    llm = _scripted_llm("duplicate", scenario.truth)
+    _patch_cli(monkeypatch, scenario.db, scenario.store, lambda: llm)
+    monkeypatch.setattr(context, "executor_dependencies", lambda _cfg: executor_deps(scenario))
+    lock = MemoryDemoLock()
+    monkeypatch.setattr(context, "demo_lock", lambda _cfg: lock)
+    monkeypatch.setattr(
+        context,
+        "demo_dependencies",
+        lambda _cfg: DemoDependencies(
+            agents=agent_deps(scenario, llm), warehouse_writer=scenario.db,
+            truth=scenario.db.truth, lock=lock,
+        ),
+    )
+    started = RUNNER.invoke(
+        app,
+        ["--json", "run", "start", "--start", REQUEST.start_date.isoformat(),
+         "--end", REQUEST.end_date.isoformat()],
+    )
+    run_id = json.loads(started.stdout)["run_id"]
+    target = tmp_path / "replay.json"
+    early = RUNNER.invoke(app, ["run", "export", run_id, "--out", str(target)])
+    assert early.exit_code == 1 and not target.exists()
+
+    assert RUNNER.invoke(app, ["run", "approve", run_id]).exit_code == 0
+    exported = RUNNER.invoke(app, ["run", "export", run_id, "--out", str(target)])
+    assert exported.exit_code == 0, exported.output
+    assert json.loads(target.read_text(encoding="utf-8"))["run"]["run_id"] == run_id
+
+    lock.acquire("run", datetime.now(UTC), 300)
+    busy = RUNNER.invoke(app, ["demo", "reset"])
+    assert busy.exit_code == 1 and "operation: run" in busy.output
+    assert RUNNER.invoke(app, ["demo", "unlock"]).exit_code == 0
+    assert RUNNER.invoke(app, ["demo", "reset"]).exit_code == 0
+
+
+def test_cli_report_opens_a_ticket_once(monkeypatch):
+    scenario = build_scenario("duplicate")
+    llm = _scripted_llm("duplicate", scenario.truth)
+    _patch_cli(monkeypatch, scenario.db, scenario.store, lambda: llm)
+    monkeypatch.setattr(context, "executor_dependencies", lambda _cfg: executor_deps(scenario))
+    github = FakeGitHub()
+    configured = Settings(
+        _env_file=None, pg_writer_dsn="postgresql://w:pw@h/db",
+        github_token="t-value", github_repo=github.repo,
+    )
+    monkeypatch.setattr(context, "settings", lambda: configured)
+    issues = GitHubIssues(repo=github.repo, token="t-value", transport=github.transport())
+    monkeypatch.setattr(context, "github_issues", lambda _cfg: issues)
+    monkeypatch.setattr(context, "tracer", lambda _cfg: scenario.tracer)
+
+    started = RUNNER.invoke(
+        app,
+        ["--json", "run", "start", "--start", REQUEST.start_date.isoformat(),
+         "--end", REQUEST.end_date.isoformat()],
+    )
+    run_id = json.loads(started.stdout)["run_id"]
+    approved = RUNNER.invoke(app, ["run", "approve", run_id, "--no-report"])
+    assert approved.exit_code == 0, approved.output
+    assert "report: skipped" in approved.stdout and github.issues == []
+
+    github.fail_with = 500
+    assert RUNNER.invoke(app, ["run", "report", run_id]).exit_code == 1
+    github.fail_with = None
+    created = RUNNER.invoke(app, ["run", "report", run_id])
+    assert created.exit_code == 0, created.output
+    assert github.issues[0]["html_url"] in created.stdout
+    assert RUNNER.invoke(app, ["run", "report", run_id]).exit_code == 0
+    assert len(github.issues) == 1

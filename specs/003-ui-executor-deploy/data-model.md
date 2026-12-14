@@ -153,3 +153,14 @@ Skema: [contracts/replay-run.schema.json](contracts/replay-run.schema.json). Isi
 lengkap (termasuk `execution` dan `report`) dan `exported_at`. Run yang boleh diekspor hanya run
 dengan status `resolved` atau `unresolved`. Ekspor menolak run yang memuat string yang cocok dengan
 secret terdaftar.
+
+## Additions from the security review (T077)
+
+- `recon.demo_event(operation, at)`: one row per accepted inject or reset. Together they are
+  limited per hour (`RECON_DEMO_LOADS_PER_HOUR`, default 12).
+- Demo runs are also capped per 24 hours (`RECON_DEMO_RUNS_PER_DAY`, default 30).
+  `DemoQuota.window_hours` says which window is reported.
+- A correction holds at most one `staging_ctas`, as the first action. It must keep every
+  `transaction_id`, the staging columns, and rows that are outside the run dates both before and
+  after. Table options and partitioning clauses are rejected. The Verifier and the Executor both
+  check this.

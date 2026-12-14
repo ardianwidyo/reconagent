@@ -16,7 +16,13 @@ from reconagent.domain.agents import (
     RootCauseHypothesis,
     VerificationVerdict,
 )
-from reconagent.domain.findings import DateRange, EvidenceQuery
+from reconagent.domain.execution import (
+    ApprovalDecision,
+    ExecutionRecord,
+    ReportTicket,
+    StagingFingerprint,
+)
+from reconagent.domain.findings import DateRange, EvidenceQuery, Measures, Totals
 from reconagent.domain.runs import RunRecord, StepRecord
 
 SCHEMA = json.loads(
@@ -118,3 +124,41 @@ def test_awaiting_approval_run_record_matches_schema():
         updated_at=NOW,
     )
     _validate(record)
+
+
+def test_executed_run_record_matches_schema_1_1():
+    record = RunRecord(
+        run_id="run_a1b2c3d4e5f6",
+        origin="demo",
+        range=DateRange(start=date(2026, 11, 1), end=date(2026, 11, 5)),
+        status="execution_failed",
+        budget_config=BudgetConfig(),
+        staging_fingerprint=StagingFingerprint(
+            scenario_id="scn_00000001", row_count=3, amount_sum=Decimal("10.00"), computed_at=NOW
+        ),
+        approval=ApprovalDecision(
+            decision="approve", source="ui", proposal_sha256="a" * 64, decided_at=NOW
+        ),
+        execution=ExecutionRecord(
+            status="execution_failed", before_totals=_totals(), failure_reason="stale",
+            started_at=NOW, finished_at=NOW,
+        ),
+        report=ReportTicket(
+            status="created", issue_number=1, issue_url="https://github.com/o/r/issues/1",
+            attempts=1, updated_at=NOW,
+        ),
+        steps=(
+            StepRecord(
+                run_id="run_a1b2c3d4e5f6", step_name="executor", attempt=1, status="failed",
+                started_at=NOW,
+            ),
+        ),
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    _validate(record)
+
+
+def _totals() -> Totals:
+    zero = Measures(txn_count=0, liters=Decimal(0), amount=Decimal(0))
+    return Totals(source=zero, warehouse=zero, delta=zero, discrepancy_count=1, scanned_bytes=0)

@@ -1,8 +1,9 @@
 """Settings from environment / .env, validated per command."""
 
+import json
 from urllib.parse import unquote, urlsplit
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from reconagent.errors import ConfigError
@@ -15,6 +16,13 @@ DEFAULT_LANGFUSE_HOST = "https://cloud.langfuse.com"
 DEFAULT_MAX_LLM_CALLS = 15
 DEFAULT_MAX_TOKENS_PER_RUN = 50_000
 DEFAULT_MAX_RUN_SECONDS = 180.0
+DEFAULT_DEMO_RUNS_PER_HOUR = 6
+DEFAULT_DEMO_RUNS_PER_DAY = 30
+DEFAULT_DEMO_LOADS_PER_HOUR = 12
+DEFAULT_DEMO_LOCK_SECONDS = 300
+MIN_DEMO_LOCK_SECONDS = 60
+GITHUB_REPO_PATTERN = r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+_ROLE_CREDENTIALS = ("bq_reader_credentials", "bq_writer_credentials")
 
 
 def _passwords(dsn: str) -> tuple[str, ...]:
@@ -24,6 +32,15 @@ def _passwords(dsn: str) -> tuple[str, ...]:
     except ValueError:
         return ()
     return (password, unquote(password)) if password else ()
+
+
+def _private_key(raw: str) -> tuple[str, ...]:
+    """The key inside a service-account document, which may be quoted on its own."""
+    try:
+        key = json.loads(raw).get("private_key")
+    except (ValueError, AttributeError):
+        return ()
+    return (key,) if key else ()
 
 
 class Settings(BaseSettings):
@@ -51,8 +68,37 @@ class Settings(BaseSettings):
     max_tokens_per_run: int = Field(DEFAULT_MAX_TOKENS_PER_RUN, ge=100)
     max_run_seconds: float = Field(DEFAULT_MAX_RUN_SECONDS, gt=0)
 
+    # Phase 3: demo UI, executor and reporter
+    github_token: SecretStr | None = None
+    github_repo: str | None = Field(None, pattern=GITHUB_REPO_PATTERN)
+    demo_runs_per_hour: int = Field(DEFAULT_DEMO_RUNS_PER_HOUR, ge=1)
+    demo_runs_per_day: int = Field(DEFAULT_DEMO_RUNS_PER_DAY, ge=1)
+    demo_loads_per_hour: int = Field(DEFAULT_DEMO_LOADS_PER_HOUR, ge=1)
+    demo_lock_seconds: int = Field(DEFAULT_DEMO_LOCK_SECONDS, ge=MIN_DEMO_LOCK_SECONDS)
+    langfuse_project_id: str | None = None
+    bq_reader_credentials_json: SecretStr | None = None
+    bq_writer_credentials_json: SecretStr | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_is_unset(cls, data: dict) -> dict:
+        """`.env.example` ships empty values; treat them as not set."""
+        return {key: value for key, value in data.items() if value != ""}
+
+    @model_validator(mode="after")
+    def _one_credential_source_per_role(self) -> "Settings":
+        for role in _ROLE_CREDENTIALS:
+            if getattr(self, role) and getattr(self, f"{role}_json"):
+                raise ValueError(f"set RECON_{role.upper()} or its _JSON variant, not both")
+        return self
+
+    def _is_set(self, name: str) -> bool:
+        if name in _ROLE_CREDENTIALS:
+            return bool(getattr(self, name) or getattr(self, f"{name}_json"))
+        return bool(getattr(self, name))
+
     def _require(self, *fields: str) -> "Settings":
-        missing = [f"RECON_{name.upper()}" for name in fields if not getattr(self, name)]
+        missing = [f"RECON_{name.upper()}" for name in fields if not self._is_set(name)]
         if missing:
             raise ConfigError(f"Missing configuration: {', '.join(missing)} (see .env.example)")
         return self
@@ -82,12 +128,39 @@ class Settings(BaseSettings):
             "gemini_api_key",
         )
 
+    def require_executor(self) -> "Settings":
+        return self._require(
+            "pg_reader_dsn", "pg_writer_dsn", "bq_project",
+            "bq_reader_credentials", "bq_writer_credentials",
+        )
+
+    def require_reporter(self) -> "Settings":
+        return self._require("pg_writer_dsn", "github_token", "github_repo")
+
+    def require_health(self) -> "Settings":
+        """Health only reads, so the keepalive job needs no write credential or model key."""
+        return self._require("pg_reader_dsn", "bq_project", "bq_reader_credentials")
+
+    def require_demo(self) -> "Settings":
+        return self._require(
+            "pg_reader_dsn", "pg_writer_dsn", "bq_project",
+            "bq_reader_credentials", "bq_writer_credentials", "gemini_api_key",
+        )
+
     def secrets(self) -> tuple[str, ...]:
         dsns = (self.pg_admin_dsn, self.pg_writer_dsn, self.pg_reader_dsn)
         dsn_values = [dsn.get_secret_value() for dsn in dsns if dsn]
-        tokens = (self.gemini_api_key, self.langfuse_secret_key)
+        tokens = (self.gemini_api_key, self.langfuse_secret_key, self.github_token)
         token_values = [tok.get_secret_value() for tok in tokens if tok]
-        return (*dsn_values, *token_values, *(p for value in dsn_values for p in _passwords(value)))
+        documents = (self.bq_reader_credentials_json, self.bq_writer_credentials_json)
+        document_values = [doc.get_secret_value() for doc in documents if doc]
+        return (
+            *dsn_values,
+            *token_values,
+            *document_values,
+            *(p for value in dsn_values for p in _passwords(value)),
+            *(k for value in document_values for k in _private_key(value)),
+        )
 
 
 def load_settings() -> Settings:

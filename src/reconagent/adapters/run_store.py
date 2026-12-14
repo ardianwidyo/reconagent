@@ -1,14 +1,25 @@
 """Persistent run state store (`PostgresRunStore` and in-memory `MemoryRunStore`)."""
 
 import json
+import threading
 from copy import deepcopy
+from datetime import datetime
 from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from reconagent.domain.runs import RunRecord, StepRecord
-from reconagent.errors import SourceError
+from reconagent.domain.runs import ALLOWED_TRANSITIONS, RunRecord, StepRecord
+from reconagent.errors import RunStateError, SourceError
+
+
+def _check_transition(expected: str, new: str) -> None:
+    if new != expected and (expected, new) not in ALLOWED_TRANSITIONS:
+        raise RunStateError(f"status change {expected} -> {new} is not allowed")
+
+
+def _lost_claim(run_id: str, expected: str) -> RunStateError:
+    return RunStateError(f"run {run_id} is not in status '{expected}' or was changed meanwhile")
 
 
 class MemoryRunStore:
@@ -17,6 +28,35 @@ class MemoryRunStore:
     def __init__(self) -> None:
         self._runs: dict[str, tuple[RunRecord, dict[str, Any]]] = {}
         self._steps: dict[str, list[StepRecord]] = {}
+        self._lock = threading.Lock()
+
+    def transition(
+        self,
+        run_id: str,
+        expected_status: str,
+        new_record: RunRecord,
+        snapshot: dict[str, Any],
+        *,
+        expected_report_attempts: int | None = None,
+    ) -> RunRecord:
+        _check_transition(expected_status, new_record.status)
+        with self._lock:
+            entry = self._runs.get(run_id)
+            if entry is None or entry[0].status != expected_status:
+                raise _lost_claim(run_id, expected_status)
+            attempts = entry[0].report.attempts if entry[0].report else 0
+            if expected_report_attempts not in (None, attempts):
+                raise _lost_claim(run_id, expected_status)
+            self._runs[run_id] = (new_record, deepcopy(snapshot))
+        return new_record
+
+    def count_demo_runs(self, since: datetime) -> tuple[int, datetime | None]:
+        created = [
+            record.created_at
+            for record, _ in self._runs.values()
+            if record.origin == "demo" and record.created_at > since
+        ]
+        return len(created), min(created, default=None)
 
     def save_run(self, record: RunRecord, snapshot: dict[str, Any]) -> None:
         self._runs[record.run_id] = (record, deepcopy(snapshot))
@@ -109,13 +149,60 @@ class PostgresRunStore:
         except Exception as error:
             raise SourceError(f"run store list_runs failed: {error}") from error
 
+    def transition(
+        self,
+        run_id: str,
+        expected_status: str,
+        new_record: RunRecord,
+        snapshot: dict[str, Any],
+        *,
+        expected_report_attempts: int | None = None,
+    ) -> RunRecord:
+        _check_transition(expected_status, new_record.status)
+        sql = (
+            "UPDATE recon.runs SET status = %s, state_snapshot = %s, error_message = %s, "
+            "updated_at = %s WHERE run_id = %s AND status = %s"
+        )
+        params: list[Any] = [
+            new_record.status,
+            Jsonb({**snapshot, "record": new_record.model_dump(mode="json")}),
+            new_record.error_message, new_record.updated_at, run_id, expected_status,
+        ]
+        if expected_report_attempts is not None:
+            sql += (
+                " AND coalesce((state_snapshot->'record'->'report'->>'attempts')::int, 0) = %s"
+            )
+            params.append(expected_report_attempts)
+        try:
+            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+                cur.execute(sql + " RETURNING run_id", params)
+                claimed = cur.fetchone()
+        except Exception as error:
+            raise SourceError(f"run store transition failed: {error}") from error
+        if claimed is None:
+            raise _lost_claim(run_id, expected_status)
+        return new_record
+
+    def count_demo_runs(self, since: datetime) -> tuple[int, datetime | None]:
+        sql = (
+            "SELECT count(*), min(created_at) FROM recon.runs "
+            "WHERE origin = 'demo' AND created_at > %s"
+        )
+        try:
+            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+                cur.execute(sql, (since,))
+                count, oldest = cur.fetchone()
+        except Exception as error:
+            raise SourceError(f"run store count_demo_runs failed: {error}") from error
+        return int(count), oldest
+
     def _upsert_run(self, cur: Any, record: RunRecord, snapshot: dict[str, Any]) -> None:
         full_snapshot = {**snapshot, "record": record.model_dump(mode="json")}
         sql = (
             "INSERT INTO recon.runs (run_id, start_date, end_date, scenario_id, status, "
             "verifier_retries, budget_config, budget_usage, trace_id, trace_url, state_snapshot, "
-            "error_message, created_at, updated_at) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "error_message, created_at, updated_at, origin) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
             "ON CONFLICT (run_id) DO UPDATE SET status = EXCLUDED.status, "
             "scenario_id = EXCLUDED.scenario_id, verifier_retries = EXCLUDED.verifier_retries, "
             "budget_usage = EXCLUDED.budget_usage, trace_id = EXCLUDED.trace_id, "
@@ -127,6 +214,7 @@ class PostgresRunStore:
             record.verifier_retries, Jsonb(record.budget_config.model_dump(mode="json")),
             Jsonb(record.budget_usage.model_dump(mode="json")), record.trace_id, record.trace_url,
             Jsonb(full_snapshot), record.error_message, record.created_at, record.updated_at,
+            record.origin,
         ))
 
     def _upsert_finding(self, cur: Any, record: RunRecord) -> None:

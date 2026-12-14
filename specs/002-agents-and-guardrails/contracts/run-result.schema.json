@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://reconagent.local/schemas/run-result-1.0.json",
+  "$id": "https://reconagent.local/schemas/run-result-1.1.json",
   "title": "RunRecord",
-  "description": "Structured output of a Phase 2 reconciliation run (consumed by CLI and Phase 3 UI/Executor/Reporter).",
+  "description": "Structured output of a reconciliation run. 1.1 adds the Phase 3 approval, execution and report fields; 1.0 documents stay valid.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -26,17 +26,39 @@
     "updated_at"
   ],
   "properties": {
-    "schema_version": { "const": "1.0" },
-    "run_id": { "type": "string", "pattern": "^run_[a-f0-9]{12}$" },
+    "schema_version": {
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^run_[a-f0-9]{12}$"
+    },
     "range": {
       "type": "object",
-      "required": ["start", "end"],
+      "required": [
+        "start",
+        "end"
+      ],
       "properties": {
-        "start": { "type": "string", "format": "date" },
-        "end": { "type": "string", "format": "date" }
+        "start": {
+          "type": "string",
+          "format": "date"
+        },
+        "end": {
+          "type": "string",
+          "format": "date"
+        }
       }
     },
-    "scenario_id": { "type": ["string", "null"] },
+    "scenario_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -45,17 +67,40 @@
         "awaiting_approval",
         "needs_manual_investigation",
         "budget_exceeded",
-        "failed"
+        "failed",
+        "rejected",
+        "approved",
+        "executing",
+        "resolved",
+        "unresolved",
+        "execution_failed"
       ]
     },
-    "verifier_retries": { "type": "integer", "minimum": 0, "maximum": 2 },
+    "verifier_retries": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+    },
     "budget_config": {
       "type": "object",
-      "required": ["max_llm_calls", "max_total_tokens", "max_duration_seconds"],
+      "required": [
+        "max_llm_calls",
+        "max_total_tokens",
+        "max_duration_seconds"
+      ],
       "properties": {
-        "max_llm_calls": { "type": "integer", "minimum": 1 },
-        "max_total_tokens": { "type": "integer", "minimum": 100 },
-        "max_duration_seconds": { "type": "number", "exclusiveMinimum": 0 }
+        "max_llm_calls": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_total_tokens": {
+          "type": "integer",
+          "minimum": 100
+        },
+        "max_duration_seconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
       }
     },
     "budget_usage": {
@@ -70,21 +115,71 @@
         "fallback_used"
       ],
       "properties": {
-        "llm_calls": { "type": "integer", "minimum": 0 },
-        "input_tokens": { "type": "integer", "minimum": 0 },
-        "output_tokens": { "type": "integer", "minimum": 0 },
-        "total_tokens": { "type": "integer", "minimum": 0 },
-        "elapsed_seconds": { "type": "number", "minimum": 0 },
-        "retries": { "type": "integer", "minimum": 0 },
-        "fallback_used": { "type": "boolean" }
+        "llm_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "input_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elapsed_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fallback_used": {
+          "type": "boolean"
+        }
       }
     },
-    "trace_id": { "type": ["string", "null"] },
-    "trace_url": { "type": ["string", "null"] },
-    "diff_result": { "type": ["object", "null"] },
-    "finding": { "type": ["object", "null"] },
-    "fix_proposal": { "type": ["object", "null"] },
-    "verdict": { "type": ["object", "null"] },
+    "trace_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "trace_url": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "diff_result": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "finding": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "fix_proposal": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "verdict": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "steps": {
       "type": "array",
       "items": {
@@ -105,30 +200,270 @@
           "finished_at"
         ],
         "properties": {
-          "run_id": { "type": "string" },
+          "run_id": {
+            "type": "string"
+          },
           "step_name": {
             "type": "string",
-            "enum": ["profiler_diff", "root_cause", "fix_proposer", "verifier"]
+            "enum": [
+              "profiler_diff",
+              "root_cause",
+              "fix_proposer",
+              "verifier",
+              "approval",
+              "executor",
+              "rereconcile",
+              "reporter"
+            ]
           },
-          "attempt": { "type": "integer", "minimum": 1 },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
           "status": {
             "type": "string",
-            "enum": ["pending", "running", "completed", "failed", "retrying"]
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed",
+              "retrying"
+            ]
           },
-          "model_used": { "type": ["string", "null"] },
-          "fallback_used": { "type": "boolean" },
-          "llm_calls": { "type": "integer", "minimum": 0 },
-          "total_tokens": { "type": "integer", "minimum": 0 },
-          "duration_ms": { "type": "integer", "minimum": 0 },
-          "error_message": { "type": ["string", "null"] },
-          "output_json": { "type": ["object", "null"] },
-          "started_at": { "type": "string", "format": "date-time" },
-          "finished_at": { "type": ["string", "null"], "format": "date-time" }
+          "model_used": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fallback_used": {
+            "type": "boolean"
+          },
+          "llm_calls": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_json": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
         }
       }
     },
-    "error_message": { "type": ["string", "null"] },
-    "created_at": { "type": "string", "format": "date-time" },
-    "updated_at": { "type": "string", "format": "date-time" }
+    "error_message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "origin": {
+      "enum": [
+        "cli",
+        "demo",
+        "bench"
+      ]
+    },
+    "staging_fingerprint": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "scenario_id",
+        "row_count",
+        "amount_sum",
+        "computed_at"
+      ],
+      "properties": {
+        "scenario_id": {
+          "type": "string"
+        },
+        "row_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "amount_sum": {
+          "type": "string"
+        },
+        "computed_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "approval": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "decision",
+        "source",
+        "proposal_sha256",
+        "decided_at"
+      ],
+      "properties": {
+        "decision": {
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "source": {
+          "enum": [
+            "ui",
+            "cli",
+            "bench_auto"
+          ]
+        },
+        "proposal_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 500
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "execution": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "status",
+        "applied_actions",
+        "before_totals",
+        "after_diff",
+        "failure_reason",
+        "started_at",
+        "finished_at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "resolved",
+            "unresolved",
+            "execution_failed"
+          ]
+        },
+        "applied_actions": {
+          "type": "array"
+        },
+        "before_totals": {
+          "type": "object"
+        },
+        "after_diff": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "failure_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finished_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "report": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "status",
+        "attempts",
+        "updated_at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pending",
+            "created",
+            "failed",
+            "skipped"
+          ]
+        },
+        "issue_number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "issue_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
   }
 }

@@ -13,6 +13,12 @@ from reconagent.domain.agents import (
     VerificationVerdict,
 )
 from reconagent.domain.base import Frozen
+from reconagent.domain.execution import (
+    ApprovalDecision,
+    ExecutionRecord,
+    ReportTicket,
+    StagingFingerprint,
+)
 from reconagent.domain.findings import DateRange, DiffResult
 
 RunStatus = Literal[
@@ -22,14 +28,62 @@ RunStatus = Literal[
     "needs_manual_investigation",
     "budget_exceeded",
     "failed",
+    "rejected",
+    "approved",
+    "executing",
+    "resolved",
+    "unresolved",
+    "execution_failed",
 ]
+# Statuses the agent graph cannot resume. `awaiting_approval` can still be decided.
 TERMINAL_RUN_STATUSES: frozenset[str] = frozenset({
     "clean",
     "awaiting_approval",
     "needs_manual_investigation",
     "budget_exceeded",
+    "rejected",
+    "approved",
+    "executing",
+    "resolved",
+    "unresolved",
+    "execution_failed",
 })
-StepName = Literal["profiler_diff", "root_cause", "fix_proposer", "verifier"]
+# Every legal status change (data-model.md section 1).
+ALLOWED_TRANSITIONS: frozenset[tuple[str, str]] = frozenset({
+    ("running", "clean"),
+    ("running", "needs_manual_investigation"),
+    ("running", "budget_exceeded"),
+    ("running", "failed"),
+    ("running", "awaiting_approval"),
+    ("awaiting_approval", "rejected"),
+    ("awaiting_approval", "approved"),
+    ("approved", "executing"),
+    ("executing", "resolved"),
+    ("executing", "unresolved"),
+    ("executing", "execution_failed"),
+})
+# The ground-truth label may be shown only once no decision is pending (FR-006).
+LABEL_VISIBLE_STATUSES: frozenset[str] = frozenset({
+    "clean",
+    "needs_manual_investigation",
+    "budget_exceeded",
+    "failed",
+    "rejected",
+    "resolved",
+    "unresolved",
+    "execution_failed",
+})
+StepName = Literal[
+    "profiler_diff",
+    "root_cause",
+    "fix_proposer",
+    "verifier",
+    "approval",
+    "executor",
+    "rereconcile",
+    "reporter",
+]
+RunOrigin = Literal["cli", "demo", "bench"]
 StepStatus = Literal["pending", "running", "completed", "failed", "retrying"]
 ExpectedCause = Literal[
     "clean",
@@ -63,8 +117,9 @@ class StepRecord(Frozen):
 
 
 class RunRecord(Frozen):
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.1"
     run_id: str = Field(pattern=RUN_ID_PATTERN)
+    origin: RunOrigin = "cli"
     range: DateRange
     scenario_id: str | None = None
     status: RunStatus
@@ -77,6 +132,10 @@ class RunRecord(Frozen):
     finding: RootCauseFinding | None = None
     fix_proposal: FixProposal | None = None
     verdict: VerificationVerdict | None = None
+    staging_fingerprint: StagingFingerprint | None = None
+    approval: ApprovalDecision | None = None
+    execution: ExecutionRecord | None = None
+    report: ReportTicket | None = None
     steps: tuple[StepRecord, ...] = ()
     error_message: str | None = None
     created_at: datetime
