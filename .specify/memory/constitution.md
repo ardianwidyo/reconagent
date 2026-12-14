@@ -6,10 +6,18 @@
 
 - Agen berbasis LLM (Profiler, Diff, Root Cause, Fix Proposer, Verifier, Reporter) MUST hanya
   memakai kredensial baca untuk Neon Postgres dan BigQuery.
-- Satu-satunya jalur tulis data bisnis adalah modul Executor (kode, bukan LLM), dan hanya ke
-  dataset staging (melalui *load job* atau `CREATE OR REPLACE TABLE ... AS SELECT`, kompatibel
-  dengan BigQuery sandbox tanpa DML). Executor MUST menolak koreksi yang belum berstatus
-  "disetujui" oleh manusia di UI.
+- Satu-satunya jalur tulis **koreksi** data bisnis adalah modul Executor (kode, bukan LLM), dan
+  hanya ke tabel staging (melalui *load job* atau `CREATE OR REPLACE TABLE ... AS SELECT`,
+  kompatibel dengan BigQuery sandbox tanpa DML). Executor MUST menolak koreksi yang belum punya
+  keputusan persetujuan tercatat. Sumber persetujuan yang sah hanya: (a) manusia lewat UI;
+  (b) operator manusia lewat CLI; (c) persetujuan otomatis khusus mode benchmark, yang MUST hanya
+  dibuat oleh modul benchmark, MUST tidak pernah bisa dipicu dari UI publik, dan MUST ditandai
+  `bench_auto` pada setiap run.
+- Pemuatan data demo (generate, load, suntik anomali, reset ke kondisi bersih) dan pembangunan
+  ulang ringkasan warehouse (`fact_sales_daily`) setelah Executor menerapkan koreksi adalah jalur
+  ETL pipeline yang terpisah dari koreksi. Jalur ini MUST memakai transformasi pipeline yang tetap,
+  MUST tidak pernah menjalankan SQL buatan LLM, dan MUST tidak pernah menulis `pos.*` maupun
+  `truth.*` kecuali oleh generator data sintetis dan penyimpan label kebenaran.
 - Penyimpanan status run orkestrator (schema `recon.*` di Postgres) MUST hanya ditulis oleh kode
   orkestrator deterministik dengan query terparameterisasi, tidak pernah dari SQL buatan LLM.
 - Setiap SQL dari agen MUST divalidasi dengan `sqlglot`: query investigasi agen hanya `SELECT`;
@@ -22,7 +30,9 @@
   yang dikonfigurasi MUST ditolak.
 
 Rasional: nilai utama ReconAgent adalah "otonom tapi aman". Satu penulisan tanpa persetujuan
-merusak klaim itu dan berisiko merusak data. Pemakaian pola CTAS staging-only dan `backfill_batch`
+merusak klaim itu dan berisiko merusak data. Persetujuan otomatis benchmark diperlukan agar metrik
+"koreksi tuntas" bisa diukur ulang tanpa klik manual; penandaan `bench_auto` menjaga kejujuran
+jejaknya. Pemakaian pola CTAS staging-only dan `backfill_batch`
 menjaga keamanan tersebut sekaligus mematuhi batasan BigQuery sandbox gratis tanpa DML (biaya Rp0)
 serta memungkinkan simulasi baca-saja oleh Verifier.
 
@@ -114,8 +124,8 @@ lomba berarti diskualifikasi.
 - Secret MUST disimpan di environment variable, Secrets Hugging Face Space, atau GitHub
   Secrets. Secret DILARANG di-commit; `.env` sudah ada di `.gitignore`. Aplikasi MUST
   memvalidasi keberadaan secret wajib saat start dan gagal dengan pesan jelas.
-- Kredensial dipisah: service account baca untuk agen, kredensial tulis staging hanya untuk
-  Executor.
+- Kredensial dipisah: service account baca untuk agen; kredensial tulis warehouse hanya untuk
+  Executor dan pipeline ETL. Komponen agen LLM MUST tidak pernah menerimanya.
 - Semua input dari luar (input UI, respons API, output LLM) MUST divalidasi di batas sistem.
 - UI MUST membatasi jumlah run per jam untuk melindungi kuota free tier.
 - Live demo dan data BigQuery MUST tetap hidup sampai 8 Januari 2027 (akhir penjurian).
@@ -149,4 +159,4 @@ lomba berarti diskualifikasi.
   `.github/copilot-instructions.md`), bila dibuat, MUST konsisten dengan dokumen ini dan
   merujuknya alih-alih menyalin isinya.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-11
+**Version**: 1.2.1 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-14
