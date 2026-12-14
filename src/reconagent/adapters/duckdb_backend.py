@@ -10,7 +10,7 @@ from reconagent.adapters.ports import Row
 from reconagent.adapters.sql_guard import validate_select
 from reconagent.domain.master import Outlet, Product
 from reconagent.domain.transactions import GenerationMeta, SourceTransaction
-from reconagent.errors import SqlGuardError
+from reconagent.errors import SqlGuardError, WarehouseError
 from reconagent.truth.store import SqlTruthStore
 
 BATCH = 500
@@ -53,10 +53,17 @@ class DuckDbBackend:
     dataset = "recon_wh"
     scanned_bytes = 0
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_scan_bytes: int = 100_000_000,
+        simulated_scan_bytes: int = 1024,
+    ) -> None:
         self._db = duckdb.connect(":memory:", config={"enable_external_access": False})
         self._db.execute(_SCHEMA)
         self.truth = SqlTruthStore(self._execute, "?")
+        self.max_scan_bytes = max_scan_bytes
+        self.simulated_scan_bytes = simulated_scan_bytes
 
     def _execute(self, sql: str, params: Sequence[Any] = ()) -> list[tuple]:
         return self._db.execute(sql, list(params)).fetchall()
@@ -67,6 +74,21 @@ class DuckDbBackend:
         cursor = self._db.execute(sql)
         names = [column[0] for column in cursor.description]
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+    def dry_run(self, sql: str) -> int:
+        validate_select(sql, self.dialect, schemas=(self.dataset,))
+        self._require_single_select(sql)
+        try:
+            self._db.execute(f"EXPLAIN {sql}").fetchall()
+        except Exception as error:
+            raise WarehouseError(f"warehouse side: dry-run failed ({error})") from error
+        if self.simulated_scan_bytes > self.max_scan_bytes:
+            raise WarehouseError(
+                f"warehouse side: query would scan {self.simulated_scan_bytes} bytes, "
+                f"limit is {self.max_scan_bytes}"
+            )
+        self.scanned_bytes += self.simulated_scan_bytes
+        return self.simulated_scan_bytes
 
     def _require_single_select(self, sql: str) -> None:
         """Second opinion from DuckDB's own parser (sqlglot may read the text differently)."""

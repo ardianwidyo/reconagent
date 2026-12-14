@@ -72,3 +72,60 @@ ALTER ROLE recon_reader SET statement_timeout = '60s';
 DO $$ BEGIN
     EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
 END $$;
+
+-- Phase 2 orchestrator run state (written only by parameterized orchestrator code, never LLM SQL).
+CREATE SCHEMA IF NOT EXISTS recon;
+
+CREATE TABLE IF NOT EXISTS recon.runs (
+    run_id text PRIMARY KEY,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    scenario_id text,
+    status text NOT NULL CHECK (status IN (
+        'running', 'clean', 'awaiting_approval',
+        'needs_manual_investigation', 'budget_exceeded', 'failed'
+    )),
+    verifier_retries integer NOT NULL DEFAULT 0,
+    budget_config jsonb NOT NULL,
+    budget_usage jsonb NOT NULL,
+    trace_id text,
+    trace_url text,
+    state_snapshot jsonb NOT NULL,
+    error_message text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS recon.steps (
+    run_id text NOT NULL REFERENCES recon.runs (run_id) ON DELETE CASCADE,
+    step_name text NOT NULL CHECK (step_name IN (
+        'profiler_diff', 'root_cause', 'fix_proposer', 'verifier'
+    )),
+    attempt integer NOT NULL CHECK (attempt >= 1),
+    status text NOT NULL CHECK (status IN (
+        'pending', 'running', 'completed', 'failed', 'retrying'
+    )),
+    model_used text,
+    fallback_used boolean NOT NULL DEFAULT false,
+    llm_calls integer NOT NULL DEFAULT 0,
+    total_tokens integer NOT NULL DEFAULT 0,
+    duration_ms integer NOT NULL DEFAULT 0,
+    error_message text,
+    output_json jsonb,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    PRIMARY KEY (run_id, step_name, attempt)
+);
+
+CREATE TABLE IF NOT EXISTS recon.findings (
+    run_id text PRIMARY KEY REFERENCES recon.runs (run_id) ON DELETE CASCADE,
+    primary_cause text NOT NULL,
+    confidence numeric(4,3) NOT NULL,
+    finding_json jsonb NOT NULL,
+    fix_proposal_json jsonb,
+    verdict_json jsonb,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+GRANT USAGE ON SCHEMA recon TO recon_writer;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA recon TO recon_writer;

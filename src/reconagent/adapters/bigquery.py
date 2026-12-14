@@ -63,6 +63,10 @@ class BigQueryReader:
         validate_select(sql, self.dialect, schemas=(self.dataset,))
         return self._guarded(lambda: self._run(sql))
 
+    def dry_run(self, sql: str) -> int:
+        validate_select(sql, self.dialect, schemas=(self.dataset,))
+        return self._guarded(lambda: self._check_cost(sql))
+
     def _guarded(self, operation: Callable[[], Any]) -> Any:
         try:
             return call_with_retry(operation, _is_transient, self._sleep)
@@ -71,7 +75,7 @@ class BigQueryReader:
         except Exception as error:
             raise WarehouseError(f"warehouse side: {error}") from error
 
-    def _check_cost(self, sql: str) -> None:
+    def _check_cost(self, sql: str) -> int:
         config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
         estimate = self._client.query(sql, job_config=config).total_bytes_processed or 0
         if estimate > self._max_bytes:
@@ -79,6 +83,7 @@ class BigQueryReader:
                 f"warehouse side: query would scan {estimate} bytes, limit is {self._max_bytes}"
             )
         self.scanned_bytes += estimate
+        return int(estimate)
 
     def _run(self, sql: str, **options: Any) -> list[Row]:
         self._check_cost(sql)

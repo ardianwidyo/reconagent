@@ -1,13 +1,29 @@
-"""Storage protocols. Real adapters and the DuckDB test backend implement these."""
+"""Storage, LLM, state store, and tracing protocols."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from reconagent.domain.master import Outlet, Product
+from reconagent.domain.runs import RunRecord, StepRecord
 from reconagent.domain.scenario import ScenarioRecord
 from reconagent.domain.transactions import GenerationMeta, SourceTransaction
 
 Row = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class LLMResponse:
+    """Raw structured response and token accounting returned by an LLMClient."""
+
+    text: str
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
 
 
 class SourceReader(Protocol):
@@ -33,6 +49,8 @@ class WarehouseReader(Protocol):
 
     def query(self, sql: str) -> list[Row]: ...
 
+    def dry_run(self, sql: str) -> int: ...
+
 
 class WarehouseWriter(WarehouseReader, Protocol):
     def replace_table(self, table: str, rows: Sequence[Row]) -> None: ...
@@ -44,3 +62,35 @@ class TruthStore(Protocol):
     def save(self, record: ScenarioRecord) -> None: ...
 
     def get(self, scenario_id: str) -> ScenarioRecord | None: ...
+
+
+class LLMClient(Protocol):
+    def generate_json(
+        self,
+        *,
+        model: str,
+        system_prompt: str,
+        user_prompt: str,
+        schema: type[Any],
+        timeout_seconds: float,
+    ) -> LLMResponse: ...
+
+
+class RunStore(Protocol):
+    def save_run(self, record: RunRecord, snapshot: dict[str, Any]) -> None: ...
+
+    def save_step(self, step: StepRecord) -> None: ...
+
+    def get_run(self, run_id: str) -> tuple[RunRecord, dict[str, Any]] | None: ...
+
+    def list_runs(self, limit: int = 20) -> list[RunRecord]: ...
+
+
+class Tracer(Protocol):
+    def start_trace(self, run_id: str, metadata: dict[str, Any]) -> tuple[str, str | None]: ...
+
+    def log_span(self, name: str, metadata: dict[str, Any]) -> None: ...
+
+    def log_generation(self, name: str, metadata: dict[str, Any]) -> None: ...
+
+    def finish_trace(self, status: str, metadata: dict[str, Any]) -> None: ...

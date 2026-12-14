@@ -6,3 +6,6 @@ lint:
 
 gate:
 	uv run recon gate --seeds 42,43,44,45,46 --out bench/gate-results.json
+
+gate-agents:
+	uv run recon gate-agents --seeds 42,43,44,45,46 --out bench/phase2-gate-results.json

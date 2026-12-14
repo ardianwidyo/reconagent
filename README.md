@@ -10,10 +10,14 @@ fixed seed.
 
 ## Status
 
-Phase 1 (data foundation) is implemented: synthetic data, ETL with six injectable anomalies,
-a read-only Profiler and Diff, and a gate command. It is tested against an in-memory DuckDB
-stand-in. **It has not yet been run against real Neon and BigQuery**, so no benchmark numbers
-are published. The LLM agents, approval flow and UI are not built yet.
+Phase 1 (data foundation) and Phase 2 (multi-agent orchestration & guardrails) are implemented:
+synthetic data, ETL with six injectable anomalies, a read-only Profiler and Diff, a LangGraph
+agent pipeline (Root Cause → Fix Proposer → deterministic Verifier with max 2x retry loop,
+read-only SQL guard, dry-run byte cap, retry/backoff + fallback model, per-run budget guard,
+run state persistence/resume, and Langfuse tracing), and gate commands. Offline tests run against
+an in-memory DuckDB stand-in with a deterministic LLM fake. **Live benchmark numbers against real
+Neon, BigQuery, and Gemini API are not published yet.** The Streamlit approval UI, Executor write
+path, and GitHub Issues Reporter are planned for Phase 3.
 
 ## How it works
 
@@ -66,6 +70,13 @@ uv run recon diff --start 2026-11-01 --end 2026-11-30 --out out/diff.json
 uv run recon scenario show                                   # reveals the ground truth
 
 uv run recon gate --seeds 42,43,44,45,46 --out bench/gate-results.json
+
+# Phase 2: autonomous reconciliation run (read-only, stops at awaiting_approval)
+uv run recon run start --start 2026-11-01 --end 2026-11-30 --out out/run.json
+uv run recon run list
+uv run recon run show <run_id>
+uv run recon run resume <run_id>
+uv run recon gate-agents --seeds 42,43,44,45,46 --out bench/phase2-gate-results.json
 ```
 
 Add `--json` before the command for machine-readable output. Exit codes: `0` ok, `1` operation
@@ -87,10 +98,12 @@ Tests that need real services: `uv run pytest -m live --no-cov`.
 Libraries: [Typer](https://typer.tiangolo.com/), [Pydantic](https://docs.pydantic.dev/) and
 pydantic-settings, [psycopg 3](https://www.psycopg.org/),
 [google-cloud-bigquery](https://github.com/googleapis/python-bigquery),
-[sqlglot](https://github.com/tobymao/sqlglot), [DuckDB](https://duckdb.org/),
-[jsonschema](https://github.com/python-jsonschema/jsonschema), pytest, pytest-cov,
-[Ruff](https://docs.astral.sh/ruff/), uv.
+[sqlglot](https://github.com/tobymao/sqlglot), [LangGraph](https://github.com/langchain-ai/langgraph),
+[google-genai](https://github.com/googleapis/python-genai), [Langfuse](https://langfuse.com/),
+[DuckDB](https://duckdb.org/), [jsonschema](https://python-jsonschema.readthedocs.io/),
+pytest, pytest-cov, [Ruff](https://docs.astral.sh/ruff/), uv.
 
-Services: Neon Postgres, Google BigQuery sandbox.
+Services & Models: Neon Postgres, Google BigQuery sandbox, Google Gemini API free tier
+(`gemini-3.5-flash` / `gemini-3.5-flash-lite`), Langfuse Cloud (Hobby).
 
 AI assistance: parts of this repository were written with AI coding agents (Claude Code).

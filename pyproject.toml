@@ -10,6 +10,9 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "google-cloud-bigquery>=3.27",
     "sqlglot>=26",
+    "langgraph>=0.3",
+    "google-genai>=1.0",
+    "langfuse>=2.50",
 ]
 
 [project.scripts]

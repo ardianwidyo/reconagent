@@ -23,3 +23,19 @@ class WarehouseError(ReconError):
 
 class GateFailed(ReconError):
     exit_code = 3
+
+
+class BudgetExceededError(ReconError):
+    """Raised when a run exceeds its configured LLM call, token, or duration budget."""
+
+
+class AgentOutputError(ReconError):
+    """Raised when an LLM agent fails schema validation after exhausting retries."""
+
+
+class LLMError(ReconError):
+    """Raised when the LLM provider fails after retries and fallback exhaustion."""
+
+
+class RunStateError(ReconError):
+    """Raised on invalid run lookup or attempt to resume a terminal run."""

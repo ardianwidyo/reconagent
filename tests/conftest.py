@@ -1,4 +1,9 @@
+import sys
+from pathlib import Path
+
 import pytest
+
+sys.path.insert(0, str(Path(__file__).parent / "integration"))
 
 from reconagent.adapters.duckdb_backend import DuckDbBackend
 from reconagent.domain.scenario import GenerationConfig
