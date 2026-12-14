@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconagent.local/contracts/replay-run.schema.json",
+  "title": "ReplayRun",
+  "description": "A real finished run exported with `recon run export`, shown by the demo page without calling any service.",
+  "type": "object",
+  "required": ["schema_version", "exported_at", "run"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "exported_at": { "type": "string", "format": "date-time" },
+    "run": {
+      "description": "RunRecord 1.1 (see ../../002-agents-and-guardrails/contracts/run-result.schema.json plus the Phase 3 fields in data-model.md).",
+      "type": "object",
+      "required": ["schema_version", "run_id", "status", "origin", "diff_result", "finding", "fix_proposal", "verdict", "approval", "execution", "steps"],
+      "properties": {
+        "schema_version": { "const": "1.1" },
+        "run_id": { "type": "string", "pattern": "^run_[a-f0-9]{12}$" },
+        "status": { "enum": ["resolved", "unresolved"] },
+        "origin": { "enum": ["cli", "demo", "bench"] },
+        "trace_url": { "type": ["string", "null"] },
+        "diff_result": { "type": "object" },
+        "finding": { "type": "object" },
+        "fix_proposal": { "type": "object" },
+        "verdict": { "type": "object" },
+        "approval": {
+          "type": "object",
+          "required": ["decision", "source", "proposal_sha256", "decided_at"],
+          "properties": {
+            "decision": { "const": "approve" },
+            "source": { "enum": ["ui", "cli", "bench_auto"] },
+            "proposal_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "decided_at": { "type": "string", "format": "date-time" }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "required": ["status", "applied_actions", "before_totals", "after_diff"],
+          "properties": {
+            "status": { "enum": ["resolved", "unresolved"] },
+            "applied_actions": { "type": "array", "minItems": 1 },
+            "before_totals": { "type": "object" },
+            "after_diff": { "type": "object" }
+          }
+        },
+        "report": { "type": ["object", "null"] },
+        "steps": { "type": "array", "minItems": 1 }
+      }
+    }
+  }
+}

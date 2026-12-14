@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconagent.local/contracts/bench-results.schema.json",
+  "title": "BenchResults",
+  "description": "Official benchmark output (bench/results.json). Every published metric must come from this file.",
+  "type": "object",
+  "required": ["schema_version", "generated_at", "git_commit", "models", "seeds", "targets", "summary", "scenarios"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "git_commit": { "type": "string", "pattern": "^([a-f0-9]{7,40}|unknown)$" },
+    "models": {
+      "type": "object",
+      "required": ["primary", "fallback"],
+      "additionalProperties": false,
+      "properties": {
+        "primary": { "type": "string" },
+        "fallback": { "type": "string" }
+      }
+    },
+    "seeds": { "type": "array", "items": { "type": "integer" }, "minItems": 1 },
+    "targets": {
+      "description": "Development targets, labelled as targets, never results.",
+      "type": "object",
+      "required": ["detected", "diagnosis_correct", "false_alarms", "resolved"],
+      "additionalProperties": false,
+      "properties": {
+        "detected": { "type": "string" },
+        "diagnosis_correct": { "type": "string" },
+        "false_alarms": { "type": "string" },
+        "resolved": { "type": "string" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": [
+        "anomaly_total", "detected", "diagnosis_correct", "resolved", "clean_total",
+        "false_alarms", "avg_llm_calls", "avg_tokens", "median_duration_seconds",
+        "error_runs", "recovered_runs", "failed_or_errored"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "anomaly_total": { "type": "integer", "minimum": 0 },
+        "detected": { "type": "integer", "minimum": 0 },
+        "diagnosis_correct": { "type": "integer", "minimum": 0 },
+        "resolved": { "type": "integer", "minimum": 0 },
+        "clean_total": { "type": "integer", "minimum": 0 },
+        "false_alarms": { "type": "integer", "minimum": 0 },
+        "avg_llm_calls": { "type": "number", "minimum": 0 },
+        "avg_tokens": { "type": "number", "minimum": 0 },
+        "median_duration_seconds": { "type": "number", "minimum": 0 },
+        "error_runs": { "type": "integer", "minimum": 0 },
+        "recovered_runs": { "type": "integer", "minimum": 0 },
+        "failed_or_errored": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "scenarios": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/scenario" }
+    }
+  },
+  "$defs": {
+    "scenario": {
+      "type": "object",
+      "required": [
+        "scenario_key", "scenario_id", "seed", "expected_cause", "run_id", "run_status",
+        "diagnosed_cause", "detected", "diagnosis_correct", "verification_passed",
+        "execution_status", "remaining_discrepancies", "remaining_amount_delta", "resolved",
+        "false_alarm", "llm_calls", "total_tokens", "duration_seconds", "retries",
+        "fallback_used", "recovered_from_error", "trace_url", "error_message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_key": { "type": "string", "pattern": "^-?[0-9]+:[a-z_]+$" },
+        "scenario_id": { "type": ["string", "null"] },
+        "seed": { "type": "integer" },
+        "expected_cause": {
+          "enum": ["clean", "duplicate", "timezone_shift", "late_arrival", "failed_batch", "outlet_mapping", "rounding"]
+        },
+        "run_id": { "type": ["string", "null"], "pattern": "^run_[a-f0-9]{12}$" },
+        "run_status": { "type": ["string", "null"] },
+        "diagnosed_cause": { "type": ["string", "null"] },
+        "detected": { "type": "boolean" },
+        "diagnosis_correct": { "type": "boolean" },
+        "verification_passed": { "type": "boolean" },
+        "execution_status": { "enum": ["resolved", "unresolved", "execution_failed", "not_executed"] },
+        "remaining_discrepancies": { "type": ["integer", "null"], "minimum": 0 },
+        "remaining_amount_delta": { "type": ["string", "null"], "description": "Decimal as string" },
+        "resolved": { "type": "boolean" },
+        "false_alarm": { "type": "boolean" },
+        "llm_calls": { "type": "integer", "minimum": 0 },
+        "total_tokens": { "type": "integer", "minimum": 0 },
+        "duration_seconds": { "type": "number", "minimum": 0 },
+        "retries": { "type": "integer", "minimum": 0 },
+        "fallback_used": { "type": "boolean" },
+        "recovered_from_error": { "type": "boolean" },
+        "trace_url": { "type": ["string", "null"] },
+        "error_message": { "type": ["string", "null"] }
+      }
+    }
+  }
+}
