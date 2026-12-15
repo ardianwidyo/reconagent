@@ -88,4 +88,4 @@ because a quota ran out. Check `failed_or_errored` before publishing the numbers
 
 | Date | Full flow without login (target < 3 minutes) |
 | --- | --- |
-| | |
+| 2026-12-15 | about 2 minutes, timed by hand on the live Streamlit app (reset, inject `duplicate`, reconcile, approve); the GitHub ticket was created |

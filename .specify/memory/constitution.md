@@ -118,11 +118,11 @@ lomba berarti diskualifikasi.
 ## Batasan Teknologi dan Keamanan
 
 - Stack baku: Python 3.12, LangGraph, Gemini API (free tier, AI Studio), Neon Postgres,
-  BigQuery sandbox, sqlglot, Pydantic, Langfuse Cloud (Hobby), Streamlit, Render (web
-  service Docker, paket gratis), GitHub Issues API, GitHub Actions. Mengganti komponen stack MUST dicatat di plan
+  BigQuery sandbox, sqlglot, Pydantic, Langfuse Cloud (Hobby), Streamlit (hosting: Streamlit
+  Community Cloud, gratis tanpa kartu), GitHub Issues API, GitHub Actions. Mengganti komponen stack MUST dicatat di plan
   fitur beserta alasannya.
-- Secret MUST disimpan di environment variable, environment Render (secret yang tidak
-  disinkronkan dari repo), atau GitHub
+- Secret MUST disimpan di environment variable, Secrets app Streamlit Community Cloud,
+  atau GitHub
   Secrets. Secret DILARANG di-commit; `.env` sudah ada di `.gitignore`. Aplikasi MUST
   memvalidasi keberadaan secret wajib saat start dan gagal dengan pesan jelas.
 - Kredensial dipisah: service account baca untuk agen; kredensial tulis warehouse hanya untuk
@@ -160,4 +160,4 @@ lomba berarti diskualifikasi.
   `.github/copilot-instructions.md`), bila dibuat, MUST konsisten dengan dokumen ini dan
   merujuknya alih-alih menyalin isinya.
 
-**Version**: 1.2.2 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-15
+**Version**: 1.2.3 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-15

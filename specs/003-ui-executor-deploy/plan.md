@@ -20,6 +20,11 @@ Fase 3 menutup siklus ReconAgent setelah status `awaiting_approval` dari Fase 2.
 - benchmark resmi `make bench` → `bench/results.json`;
 - deploy ke **Hugging Face Spaces (Docker)** dengan workflow keepalive dan `recon health`.
 
+> **Perubahan hosting (2026-12-15, constitution v1.2.3)**: Space Docker di Hugging Face kini berbayar dan Render
+> meminta kartu, sehingga demo di-host di **Streamlit Community Cloud** (gratis tanpa kartu, Python 3.12,
+> secret di Secrets app, tidur saat sepi). Workflow `deploy-space`, `deploy/space-README.md` dan `render.yaml`
+> tidak dipakai; deploy terjadi otomatis dari push ke `main`. Teks "Hugging Face" di bagian lain adalah rencana awal.
+
 Detail keputusan ada di [research.md](research.md) R1–R11.
 
 ## Technical Context
