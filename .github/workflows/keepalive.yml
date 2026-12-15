@@ -1,6 +1,6 @@
 name: keepalive
 
-# Wakes the demo service and checks its data every 6 hours (FR-033). A failed run makes GitHub
+# Checks that the demo address answers and checks its data every 6 hours (FR-033). A failed run makes GitHub
 # email the repository owner. Recovery steps are in docs/runbook.md.
 on:
   schedule:
@@ -20,9 +20,13 @@ jobs:
           SPACE_URL: ${{ vars.DEMO_URL }}
         run: |
           test -n "$SPACE_URL" || { echo "DEMO_URL variable is not set"; exit 1; }
-          curl --silent --output /dev/null --max-time 60 "$SPACE_URL" || true
+          # Streamlit Community Cloud redirects through a cookie handshake: keep a cookie jar.
+          jar="$(mktemp)"
+          curl --silent --output /dev/null --location --max-redirs 10 --cookie-jar "$jar" \
+            --cookie "$jar" --max-time 60 "$SPACE_URL" || true
           for attempt in $(seq 1 20); do
-            if curl --silent --fail --max-time 10 "$SPACE_URL/_stcore/health"; then
+            if curl --silent --fail --output /dev/null --location --max-redirs 10 \
+              --cookie-jar "$jar" --cookie "$jar" --max-time 10 "$SPACE_URL/_stcore/health"; then
               exit 0
             fi
             sleep 15

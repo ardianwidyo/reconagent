@@ -12,11 +12,11 @@ gh run list --workflow keepalive.yml --limit 10
 
 | Failing check | Do this |
 | --- | --- |
-| `config` | Add the named variables (Render environment, GitHub secrets or `.env`) |
+| `config` | Add the named variables (app Secrets on Streamlit Community Cloud, GitHub secrets or `.env`) |
 | `postgres` | Open the Neon console; the project may be suspended or the password rotated |
 | `stg_pos_transactions`, `fact_sales_daily` | Reload the data (below) |
 | `demo_lock` | `uv run recon demo unlock` |
-| Service not healthy | Restart it from the Render dashboard, or redeploy (below) |
+| App not healthy | Reboot it from the app menu on share.streamlit.io, or redeploy (below) |
 
 ## Reload data (BigQuery sandbox tables expire after 60 days)
 
@@ -43,12 +43,13 @@ same key while judges are active.
 
 ## Redeploy the service
 
-Render redeploys on every push to `main` (`render.yaml`). To redeploy by hand: Render dashboard →
-the `reconagent` service → Manual Deploy → Deploy latest commit. Application secrets (`RECON_*`)
-are set in the Render environment, not in GitHub. The keepalive workflow needs the `DEMO_URL`
-variable (the `https://<name>.onrender.com` address) and its own copy of the secrets listed in
-`.github/workflows/keepalive.yml`. On the free plan the service sleeps after about 15 minutes
-without visitors, so the workflow checks health rather than keeping it awake.
+Streamlit Community Cloud redeploys on every push to `main`. To restart by hand: share.streamlit.io →
+the app menu → Reboot app. Application secrets (`RECON_*`) are set under Settings → Secrets of the
+app, as top-level TOML keys, not in GitHub. The app runs on Python 3.12 (set in Advanced settings).
+The keepalive workflow needs the `DEMO_URL` variable (the `https://<name>.streamlit.app` address)
+and its own copy of the secrets listed in `.github/workflows/keepalive.yml`. The app sleeps after
+about 12 hours without visitors and an HTTP check does not wake it, so the workflow only confirms
+that the address answers; open the page once before judging starts to wake it.
 Those are read-only: never give that job the writer credentials or the model key.
 
 ## Demo limits
@@ -66,7 +67,7 @@ deploy so that table and the reader grant on `recon.demo_lock` exist. The comman
 ## Rotate the GitHub token
 
 1. Create a fine-grained token for this repository only, with **Issues: read and write**.
-2. Replace `RECON_GITHUB_TOKEN` in the Render environment and in `.env`.
+2. Replace `RECON_GITHUB_TOKEN` in the app Secrets on Streamlit Community Cloud and in `.env`.
 3. Revoke the old token. Check with `uv run recon run report <run_id>` on a finished run.
 
 ## Running the benchmark

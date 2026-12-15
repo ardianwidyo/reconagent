@@ -27,8 +27,8 @@ Gemini API are not published yet.**
 
 ## Live demo
 
-The demo runs on a free Render web service, so the first visit after a quiet period can take about
-a minute while the container wakes. The link will be listed here after deployment.
+The demo runs on a free Streamlit Community Cloud app, which sleeps after a period without
+visitors; the first visit then shows a wake-up button and takes about a minute. The link will be listed here after deployment.
 
 The flow on the page:
 
@@ -157,7 +157,7 @@ pydantic-settings, [psycopg 3](https://www.psycopg.org/),
 pytest, pytest-cov, [Ruff](https://docs.astral.sh/ruff/), uv.
 
 Services & Models: Neon Postgres, Google BigQuery sandbox, Google Gemini API free tier
-(`gemini-3.5-flash` / `gemini-3.5-flash-lite`), Langfuse Cloud (Hobby), Render,
+(`gemini-3.5-flash` / `gemini-3.5-flash-lite`), Langfuse Cloud (Hobby), Streamlit Community Cloud,
 GitHub REST API and GitHub Actions.
 
 AI assistance: parts of this repository were written with AI coding agents (Claude Code).
