@@ -1,0 +1,35 @@
+# Render Blueprint for the live demo (free web service, built from ./Dockerfile).
+# Secrets are entered once in the Render dashboard (sync: false); none are stored here.
+# Never add RECON_PG_ADMIN_DSN: the demo has no use for the admin role.
+services:
+  - type: web
+    name: reconagent
+    runtime: docker
+    plan: free
+    autoDeployTrigger: commit
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: RECON_PG_READER_DSN
+        sync: false
+      - key: RECON_PG_WRITER_DSN
+        sync: false
+      - key: RECON_BQ_PROJECT
+        sync: false
+      - key: RECON_BQ_READER_CREDENTIALS_JSON
+        sync: false
+      - key: RECON_BQ_WRITER_CREDENTIALS_JSON
+        sync: false
+      - key: RECON_GEMINI_API_KEY
+        sync: false
+      - key: RECON_GITHUB_TOKEN
+        sync: false
+      - key: RECON_GITHUB_REPO
+        sync: false
+      - key: RECON_LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: RECON_LANGFUSE_SECRET_KEY
+        sync: false
+      - key: RECON_LANGFUSE_PROJECT_ID
+        sync: false

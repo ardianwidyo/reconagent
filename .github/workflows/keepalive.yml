@@ -1,6 +1,6 @@
 name: keepalive
 
-# Wakes the demo Space and checks its data every 6 hours (FR-033). A failed run makes GitHub
+# Wakes the demo service and checks its data every 6 hours (FR-033). A failed run makes GitHub
 # email the repository owner. Recovery steps are in docs/runbook.md.
 on:
   schedule:
@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Wake the Space and wait until it is healthy
+      - name: Wake the service and wait until it is healthy
         env:
           SPACE_URL: ${{ vars.DEMO_URL }}
         run: |
@@ -27,7 +27,7 @@ jobs:
             fi
             sleep 15
           done
-          echo "the Space did not become healthy within 5 minutes"
+          echo "the service did not become healthy within 5 minutes"
           exit 1
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
@@ -35,7 +35,7 @@ jobs:
           python-version: "3.12"
       - run: uv sync --locked --no-dev
       - name: Check data and configuration
-        # Runs even when the Space is down, so the email says what else is wrong.
+        # Runs even when the service is down, so the email says what else is wrong.
         if: ${{ !cancelled() }}
         env:
           RECON_PG_READER_DSN: ${{ secrets.RECON_PG_READER_DSN }}

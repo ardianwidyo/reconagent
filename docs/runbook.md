@@ -12,11 +12,11 @@ gh run list --workflow keepalive.yml --limit 10
 
 | Failing check | Do this |
 | --- | --- |
-| `config` | Add the named variables (Space settings, GitHub secrets or `.env`) |
+| `config` | Add the named variables (Render environment, GitHub secrets or `.env`) |
 | `postgres` | Open the Neon console; the project may be suspended or the password rotated |
 | `stg_pos_transactions`, `fact_sales_daily` | Reload the data (below) |
 | `demo_lock` | `uv run recon demo unlock` |
-| Space not healthy | Restart it from the Space page, or redeploy (below) |
+| Service not healthy | Restart it from the Render dashboard, or redeploy (below) |
 
 ## Reload data (BigQuery sandbox tables expire after 60 days)
 
@@ -41,12 +41,14 @@ Runs end as `failed` with a quota message. Visitors can still use **Putar ulang 
 which calls no service. The free-tier quota resets daily; do not run `make bench` against the
 same key while judges are active.
 
-## Redeploy the Space
+## Redeploy the service
 
-GitHub → Actions → `deploy-space` → Run workflow. It needs the `HF_TOKEN` secret and the
-`HF_SPACE_ID` variable. Application secrets (`RECON_*`) are set in the Space settings, not in
-GitHub. The keepalive workflow additionally needs the `DEMO_URL` variable and its own copy of
-the secrets listed in `.github/workflows/keepalive.yml`.
+Render redeploys on every push to `main` (`render.yaml`). To redeploy by hand: Render dashboard →
+the `reconagent` service → Manual Deploy → Deploy latest commit. Application secrets (`RECON_*`)
+are set in the Render environment, not in GitHub. The keepalive workflow needs the `DEMO_URL`
+variable (the `https://<name>.onrender.com` address) and its own copy of the secrets listed in
+`.github/workflows/keepalive.yml`. On the free plan the service sleeps after about 15 minutes
+without visitors, so the workflow checks health rather than keeping it awake.
 Those are read-only: never give that job the writer credentials or the model key.
 
 ## Demo limits
@@ -64,7 +66,7 @@ deploy so that table and the reader grant on `recon.demo_lock` exist. The comman
 ## Rotate the GitHub token
 
 1. Create a fine-grained token for this repository only, with **Issues: read and write**.
-2. Replace `RECON_GITHUB_TOKEN` in the Space settings and in `.env`.
+2. Replace `RECON_GITHUB_TOKEN` in the Render environment and in `.env`.
 3. Revoke the old token. Check with `uv run recon run report <run_id>` on a finished run.
 
 ## Running the benchmark
