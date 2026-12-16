@@ -24,6 +24,10 @@ FIX_PROPOSER_SYSTEM = (
     "2) `backfill_batch`: read-only `SELECT ... FROM pos.pos_transactions WHERE ...` extracting "
     "missing rows for `failed_batch`.\n"
     "Never use INSERT, DELETE, UPDATE, MERGE, DROP, or non-staging targets. "
+    "A `staging_ctas` runs inside the warehouse: it may read ONLY `{dataset}.*` tables "
+    "and MUST NOT "
+    "mention `pos.*` source tables. Only `backfill_batch` reads `pos.pos_transactions`. "
+    "Use only columns listed in table_schemas. "
     "Return ONLY valid JSON matching the requested schema."
 )
 

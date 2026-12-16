@@ -75,3 +75,24 @@ def test_dry_run_rejects_oversized_scan():
     db = DuckDbBackend(max_scan_bytes=512, simulated_scan_bytes=2048)
     with pytest.raises(WarehouseError, match="limit is 512"):
         db.dry_run("SELECT COUNT(*) FROM recon_wh.stg_pos_transactions")
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "DATETIME(txn_ts)",
+        "DATETIME_ADD(txn_ts, INTERVAL 7 HOUR)",
+        "TIMESTAMP_ADD(txn_ts, INTERVAL 7 HOUR)",
+        "CURRENT_DATE()",
+        "DATETIME(business_date, TIME '00:00:00')",
+        "DATETIME(sold_at, 'Asia/Jakarta')",
+        "DATETIME_SUB(sold_at, INTERVAL 7 HOUR)",
+        "TIMESTAMP_SUB(sold_at, INTERVAL 7 HOUR)",
+        "DATETIME_TRUNC(sold_at, DAY)",
+        "TIME(sold_at)",
+    ],
+)
+def test_pure_date_functions_are_allowed_in_warehouse_sql(expression: str):
+    sql = f"SELECT {expression} AS v FROM recon_wh.stg_pos_transactions"
+
+    assert validate_select(sql, "bigquery", schemas=("recon_wh",)) == sql

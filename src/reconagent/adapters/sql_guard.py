@@ -23,6 +23,9 @@ _ALLOWED_FUNCTIONS = (
     exp.Count, exp.Sum, exp.Min, exp.Max, exp.Avg, exp.Abs, exp.Round,
     exp.Date, exp.Extract, exp.RowNumber, exp.AtTimeZone, exp.DateAdd, exp.DateSub,
     exp.Timestamp, exp.StrToDate, exp.Concat,
+    # Pure date arithmetic and the current date: no file, network or write side effects.
+    exp.TsOrDsToDatetime, exp.DatetimeAdd, exp.TimestampAdd, exp.CurrentDate,
+    exp.Datetime, exp.DatetimeSub, exp.TimestampSub, exp.DatetimeTrunc, exp.TsOrDsToTime,
 )
 # Comments and backticks are where parsers disagree about where a statement ends.
 _COMMENT_MARKS = ("--", "/*")
