@@ -12,7 +12,13 @@ ROOT_CAUSE_SYSTEM = (
     "You MUST ONLY output valid JSON matching the requested schema. "
     "Use ONLY read-only SELECT evidence queries. Never invent numbers; cite deterministic facts. "
     "Valid categories: duplicate, timezone_shift, late_arrival, failed_batch, outlet_mapping, "
-    "rounding, unknown."
+    "rounding, unknown. "
+    "recon_wh.dim_outlet_map is maintained by ETL and can be wrong; the system of record for "
+    "legacy codes is pos.outlet.legacy_code. When discrepancies offset between outlets, your "
+    "evidence queries MUST include both "
+    "`SELECT outlet_code, legacy_code FROM pos.outlet WHERE legacy_code IS NOT NULL` and "
+    "`SELECT pos_outlet_code, outlet_code FROM recon_wh.dim_outlet_map "
+    "WHERE pos_outlet_code <> outlet_code`."
 )
 
 FIX_PROPOSER_SYSTEM = (
@@ -28,6 +34,10 @@ FIX_PROPOSER_SYSTEM = (
     "and MUST NOT "
     "mention `pos.*` source tables. Only `backfill_batch` reads `pos.pos_transactions`. "
     "Use only columns listed in table_schemas. "
+    "For `outlet_mapping`, `pos.outlet.legacy_code` is the system of record and the ETL map "
+    "may be the corrupted table: never join `{dataset}.dim_outlet_map` to derive the corrected "
+    "outlet_code. Take the correct outlet_code of each legacy code from evidence_query_results "
+    "and write it as literals in a CASE on pos_outlet_code, leaving all other rows unchanged. "
     "Return ONLY valid JSON matching the requested schema."
 )
 
