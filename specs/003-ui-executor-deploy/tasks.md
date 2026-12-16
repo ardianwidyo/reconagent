@@ -232,7 +232,7 @@ gagal dengan nama komponen saat tabel warehouse dihapus atau Postgres tidak terj
 - [X] T078 [P] Update `README.md`: Phase 3 status, live demo link and cold-start note, the demo flow, new commands, new env vars, the `<!-- bench:start -->`/`<!-- bench:end -->` block, and Credits (Streamlit, httpx, Hugging Face Spaces, GitHub REST API)
 - [X] T079 Deploy to the live host (operator; quickstart.md §5; hosting moved from the Hugging Face Space to Streamlit Community Cloud, see constitution v1.2.2 and the Render card requirement): set Secrets, walk the full flow from a private browser window without login, and record the flow time against SC-001 (< 3 minutes) in `docs/runbook.md`
 - [ ] T080 Export one real `resolved` run to `app/replay/demo-<cause>.json` with `recon run export`, redeploy, and confirm replay works with the Gemini key removed (operator)
-- [ ] T081 Run `make bench` against real services (operator), paste `recon bench report` output into `README.md`, and write a short honest analysis of every failed scenario (Prinsip V); confirm `tests/contract/test_readme_bench.py` passes
+- [X] T081 Run `make bench` against real services (operator), paste `recon bench report` output into `README.md`, and write a short honest analysis of every failed scenario (Prinsip V); confirm `tests/contract/test_readme_bench.py` passes
 - [ ] T082 Compute the healthy-check ratio for 29 Dec 2026–8 Jan 2027 from the keepalive workflow history (`gh run list --workflow keepalive.yml --json conclusion`) and record it in `README.md` (SC-006)
 - [ ] T083 Run the full verification suite (`uv run ruff check .`, `uv run pytest`, quickstart.md §1–§4) and confirm ≥ 80% coverage, 0 lint errors, and the 29 Dec gate in quickstart.md §6
 

@@ -22,13 +22,13 @@ deterministic LLM fake:
   writes only the staging table and reconciles again, a GitHub Issue reporter, demo lock and
   hourly quota, recorded-run replay, health checks and a repeatable benchmark.
 
-**The live demo is not deployed yet, and benchmark numbers against real Neon, BigQuery and the
-Gemini API are not published yet.**
+**Live demo: <https://reconagent-khr3qjwnzdxx6z6jstwvd9.streamlit.app/>.** Results against real
+Neon, BigQuery and the Gemini API are under [Benchmark](#benchmark).
 
 ## Live demo
 
 The demo runs on a free Streamlit Community Cloud app, which sleeps after a period without
-visitors; the first visit then shows a wake-up button and takes about a minute. The link will be listed here after deployment.
+visitors; the first visit then shows a wake-up button and takes about a minute. Open it at <https://reconagent-khr3qjwnzdxx6z6jstwvd9.streamlit.app/>.
 
 The flow on the page:
 
@@ -132,8 +132,40 @@ Failures are recorded, not hidden. `uv run recon bench report` renders the block
 fails when it differs from the results file. Targets are goals, not results.
 
 <!-- bench:start -->
-Not run yet.
+Measured 2026-12-16 at commit `e076b24ea341` with `gemini-3.5-flash` (fallback `gemini-3.5-flash-lite`), seeds 42, 43, 44, 45, 46.
+
+| Metric | Result | Target |
+| --- | --- | --- |
+| Anomalies detected | 30/30 | 100% (target) |
+| Cause diagnosed correctly | 26/30 | at least 80% (target) |
+| Fixed and re-reconciled to zero | 27/30 | at least 80% (target) |
+| False alarms on clean data | 0/5 | 0 (target) |
+| Model calls per run (average) | 2.49 | - |
+| Tokens per run (average) | 16905.8 | - |
+| Time per run (median) | 108.0 s | - |
+| Runs that ended in an error | 2 | - |
+| Runs that recovered from an error | 28 | - |
+
+**Failed scenarios**
+
+- `42:failed_batch`: run failed, execution not_executed, diagnosed failed_batch: table is not allowed: pos.outlet
+- `45:timezone_shift`: run failed, execution not_executed, diagnosed timezone_shift: function is not allowed: timetostr
+- `45:late_arrival`: run needs_manual_investigation, execution not_executed, diagnosed failed_batch
 <!-- bench:end -->
+
+### Reading these numbers
+
+The five seeds are not a held-out set: the SQL guard and agent prompts were fixed after reading
+failures on these same seeds. Two earlier runs on 2026-12-16 resolved 9 of 28 (incomplete run)
+and 19 of 30 anomalies.
+
+- `42:failed_batch`: on its second attempt the agent wrote a query that reads `pos.outlet` where
+  that table is not allowed. The SQL guard rejected it, which ended the run.
+- `45:timezone_shift`: the proposed SQL used a function that is not on the guard's allowlist.
+- `45:late_arrival`: diagnosed as a failed batch; no fix passed verification.
+
+All four diagnosis misses are `late_arrival` (three read as `timezone_shift`, one as
+`failed_batch`). Three of those runs still reconciled to zero.
 
 Operating the deployed demo: [`docs/runbook.md`](docs/runbook.md).
 
