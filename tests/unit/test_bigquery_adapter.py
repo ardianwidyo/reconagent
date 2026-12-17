@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 import pytest
@@ -23,6 +24,7 @@ class FakeClient:
         self.loads = []
         self.total_bytes = total_bytes
         self.failures = list(failures)
+        self.load_failures = []
 
     def query(self, sql, job_config=None):
         self.calls.append((sql, job_config))
@@ -30,8 +32,14 @@ class FakeClient:
             raise self.failures.pop(0)
         return FakeJob([{"x": 1}], self.total_bytes)
 
-    def load_table_from_json(self, rows, table, job_config=None):
-        self.loads.append((list(rows), table, job_config))
+    def load_table_from_file(self, file_obj, table, rewind=False, job_config=None):
+        """Parses the uploaded NDJSON, so tests see what the warehouse would receive."""
+        if rewind:
+            file_obj.seek(0)
+        lines = file_obj.read().decode("utf-8").splitlines()
+        self.loads.append(([json.loads(line) for line in lines if line], table, job_config))
+        if self.load_failures:
+            raise self.load_failures.pop(0)
         return FakeJob()
 
 
@@ -115,6 +123,49 @@ def test_empty_replacement_still_truncates():
     client = FakeClient()
     writer(client).replace_table("load_meta", [])
     assert client.loads[0][0] == []
+
+
+class CountingRows:
+    """A Sequence that never offers a list: the writer may only iterate it once."""
+
+    def __init__(self, rows):
+        self._rows = rows
+        self.iterations = 0
+
+    def __len__(self):
+        return len(self._rows)
+
+    def __getitem__(self, index):
+        return self._rows[index]
+
+    def __iter__(self):
+        self.iterations += 1
+        return iter(self._rows)
+
+
+def test_load_streams_rows_through_a_file_and_iterates_them_once():
+    client = FakeClient()
+    rows = CountingRows([{"transaction_id": f"t{i}", "amount": Decimal("1.00")} for i in range(3)])
+    writer(client).replace_table("stg_pos_transactions", rows)
+    sent, _, _ = client.loads[0]
+    assert [row["transaction_id"] for row in sent] == ["t0", "t1", "t2"]
+    assert rows.iterations == 1
+
+
+def test_transient_load_failure_is_retried_with_the_whole_file():
+    client = FakeClient()
+    client.load_failures = [gexc.ServiceUnavailable("x")]
+    writer(client).replace_table("load_meta", [{"scenario_id": "scn_1", "amount": Decimal("2")}])
+    assert [rows for rows, _, _ in client.loads] == [
+        [{"scenario_id": "scn_1", "amount": "2"}],
+        [{"scenario_id": "scn_1", "amount": "2"}],
+    ]
+
+
+def test_non_ascii_values_survive_the_round_trip():
+    client = FakeClient()
+    writer(client).replace_table("load_meta", [{"scenario_id": "scn_é", "amount": Decimal("1")}])
+    assert client.loads[0][0][0]["scenario_id"] == "scn_é"
 
 
 def test_ctas_falls_back_to_destination_when_ddl_refused():

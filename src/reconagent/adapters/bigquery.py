@@ -1,6 +1,7 @@
 """BigQuery adapter: every query is dry-run and byte-capped; writes use load jobs and CTAS."""
 
 import json
+import tempfile
 import time
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
@@ -34,6 +35,13 @@ def _json_value(value: Any) -> Any:
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     return value
+
+
+def _write_ndjson(destination: Any, rows: Sequence[Row]) -> None:
+    for row in rows:
+        line = json.dumps({key: _json_value(value) for key, value in row.items()},
+                          ensure_ascii=False)
+        destination.write(line.encode("utf-8") + b"\n")
 
 
 def build_client(
@@ -113,11 +121,16 @@ class BigQueryWriter(BigQueryReader):
             source_format="NEWLINE_DELIMITED_JSON",
             schema=[bigquery.SchemaField(name, kind) for name, kind in TABLE_SCHEMAS[table]],
         )
-        payload = [{key: _json_value(value) for key, value in row.items()} for row in rows]
         target = f"{self.dataset}.{table}"
-        self._guarded(
-            lambda: self._client.load_table_from_json(payload, target, job_config=config).result()
-        )
+        # Rows go to a temporary file one at a time: building the whole payload (a list of
+        # dicts plus one large string) used to triple the memory of a staging load.
+        with tempfile.TemporaryFile() as ndjson:
+            _write_ndjson(ndjson, rows)
+            self._guarded(
+                lambda: self._client.load_table_from_file(
+                    ndjson, target, rewind=True, job_config=config
+                ).result()
+            )
 
     def execute_ddl(self, statement: str) -> None:
         """Schema setup only (`recon db init`); still dry-run and byte-capped."""

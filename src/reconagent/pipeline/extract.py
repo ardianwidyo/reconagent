@@ -1,5 +1,7 @@
 """Read master data and transactions from the source."""
 
+from collections.abc import Iterator
+
 from reconagent.adapters.ports import SourceReader
 from reconagent.domain.master import Outlet
 from reconagent.domain.transactions import GenerationMeta, SourceTransaction
@@ -24,5 +26,11 @@ def fetch_meta(source: SourceReader) -> GenerationMeta | None:
     return GenerationMeta(**rows[0]) if rows else None
 
 
+def stream_transactions(source: SourceReader) -> Iterator[SourceTransaction]:
+    """Models built one at a time, so a full list of them never exists next to the staging rows."""
+    for row in source.query(TRANSACTIONS_SQL):
+        yield SourceTransaction(**row)
+
+
 def fetch_transactions(source: SourceReader) -> list[SourceTransaction]:
-    return [SourceTransaction(**row) for row in source.query(TRANSACTIONS_SQL)]
+    return list(stream_transactions(source))

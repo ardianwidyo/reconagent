@@ -50,7 +50,7 @@ def load_scenario(
         raise ReconError("no source data: run `recon data generate` first")
     outlet_map = transform.default_outlet_map(extract.fetch_outlets(source))
     scenario_id = new_scenario_id()
-    clean = transform.to_staging(extract.fetch_transactions(source), outlet_map, scenario_id)
+    clean = transform.to_staging(extract.stream_transactions(source), outlet_map, scenario_id)
     outcome = apply_anomalies(clean, outlet_map, spec.anomalies)
     anomaly_seed = spec.anomalies[0].anomaly_seed if spec.anomalies else meta.seed
     # Truth is saved first so a loaded scenario always has a label.
