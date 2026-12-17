@@ -9,7 +9,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from reconagent.domain.runs import ALLOWED_TRANSITIONS, RunRecord, StepRecord
+from reconagent.domain.runs import ALLOWED_TRANSITIONS, RunHead, RunRecord, StepRecord
 from reconagent.errors import RunStateError, SourceError
 
 
@@ -83,6 +83,14 @@ class MemoryRunStore:
         items.sort(key=lambda r: r.created_at, reverse=True)
         return items[:limit]
 
+    def list_demo_heads(self, limit: int) -> list[RunHead]:
+        demo = [run for run, _ in self._runs.values() if run.origin == "demo"]
+        demo.sort(key=lambda run: run.created_at, reverse=True)
+        return [
+            RunHead(run_id=run.run_id, status=run.status, updated_at=run.updated_at)
+            for run in demo[:limit]
+        ]
+
 
 class PostgresRunStore:
     """Parameterized Postgres persistence for `recon.runs`, `recon.steps`, `recon.findings`."""
@@ -148,6 +156,22 @@ class PostgresRunStore:
             return result
         except Exception as error:
             raise SourceError(f"run store list_runs failed: {error}") from error
+
+    def list_demo_heads(self, limit: int) -> list[RunHead]:
+        sql = (
+            "SELECT run_id, status, updated_at FROM recon.runs "
+            "WHERE origin = 'demo' ORDER BY created_at DESC LIMIT %s"
+        )
+        try:
+            with psycopg.connect(self._dsn) as conn, conn.cursor() as cur:
+                cur.execute(sql, (limit,))
+                rows = cur.fetchall()
+        except Exception as error:
+            raise SourceError(f"run store list_demo_heads failed: {error}") from error
+        return [
+            RunHead(run_id=run_id, status=status, updated_at=updated_at)
+            for run_id, status, updated_at in rows
+        ]
 
     def transition(
         self,

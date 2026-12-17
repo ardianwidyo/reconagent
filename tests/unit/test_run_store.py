@@ -6,14 +6,15 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from fake_llm import FakeLLMClient, RecordingTracer
 
+from reconagent.adapters import run_store
 from reconagent.adapters.duckdb_backend import DuckDbBackend
-from reconagent.adapters.run_store import MemoryRunStore
+from reconagent.adapters.run_store import MemoryRunStore, PostgresRunStore
 from reconagent.agents.service import AgentDependencies, get_run, list_runs, resume_run
 from reconagent.domain.agents import BudgetConfig
 from reconagent.domain.execution import ReportTicket
 from reconagent.domain.findings import DateRange
-from reconagent.domain.runs import RunRecord, StepRecord
-from reconagent.errors import RunStateError
+from reconagent.domain.runs import RunHead, RunRecord, StepRecord
+from reconagent.errors import RunStateError, SourceError
 
 NOW = datetime(2026, 12, 12, 6, 0, tzinfo=UTC)
 
@@ -153,3 +154,61 @@ def test_count_demo_runs_counts_only_recent_demo_runs():
     count, oldest = store.count_demo_runs(NOW - timedelta(hours=1))
     assert (count, oldest) == (2, NOW - timedelta(minutes=10))
     assert store.get_run("run_000000000001")[0].origin == "demo"
+
+
+def test_list_demo_heads_returns_recent_demo_runs_newest_first():
+    store = MemoryRunStore()
+    for index, origin in enumerate(("demo", "bench", "demo", "cli", "demo")):
+        store.save_run(
+            _record(f"run_00000000000{index}", "clean").model_copy(
+                update={"origin": origin, "created_at": NOW + timedelta(minutes=index)}
+            ),
+            {},
+        )
+    heads = store.list_demo_heads(limit=2)
+    assert [head.run_id for head in heads] == ["run_000000000004", "run_000000000002"]
+    assert heads[0] == RunHead(run_id="run_000000000004", status="clean", updated_at=NOW)
+
+
+class FakeConnection:
+    """Stands in for both the connection and its cursor."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.executed = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql, params=()):
+        self.executed.append((sql, params))
+
+    def fetchall(self):
+        return self.rows
+
+
+def test_postgres_demo_heads_never_read_the_snapshots(monkeypatch):
+    """Snapshots are megabytes each: reading them for every run exhausted the demo host."""
+    connection = FakeConnection([("run_000000000001", "running", NOW)])
+    monkeypatch.setattr(run_store.psycopg, "connect", lambda dsn: connection)
+    heads = PostgresRunStore("dsn").list_demo_heads(limit=5)
+    assert heads == [RunHead(run_id="run_000000000001", status="running", updated_at=NOW)]
+    sql, params = connection.executed[0]
+    assert "state_snapshot" not in sql and "*" not in sql
+    assert "origin = 'demo'" in sql
+    assert params == (5,)
+
+
+def test_postgres_demo_heads_wrap_backend_errors(monkeypatch):
+    def refuse(dsn):
+        raise OSError("down")
+
+    monkeypatch.setattr(run_store.psycopg, "connect", refuse)
+    with pytest.raises(SourceError, match="list_demo_heads"):
+        PostgresRunStore("dsn").list_demo_heads(limit=5)

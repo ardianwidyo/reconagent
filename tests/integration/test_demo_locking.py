@@ -122,3 +122,14 @@ def test_the_sweep_leaves_command_line_runs_alone():
     scenario, record = approved_run("duplicate")
     later = datetime.now(UTC) + timedelta(days=1)
     assert sweep_orphaned_runs(scenario.store, later, timedelta(minutes=8)) == 0
+
+
+def test_the_demo_never_loads_full_run_records_to_list_runs(monkeypatch):
+    scenario, _, service = _service()
+
+    def forbidden(limit=20):
+        raise AssertionError("list_runs loads every snapshot into memory")
+
+    monkeypatch.setattr(scenario.store, "list_runs", forbidden)
+    assert service.latest_run_id() is None
+    service.reset()

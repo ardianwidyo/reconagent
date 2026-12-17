@@ -239,8 +239,8 @@ class DemoService:
         )
 
     def latest_run_id(self) -> str | None:
-        recent = self.deps.agents.store.list_runs(limit=_RECENT_RUNS)
-        return next((run.run_id for run in recent if run.origin == "demo"), None)
+        recent = self.deps.agents.store.list_demo_heads(limit=1)
+        return recent[0].run_id if recent else None
 
     def warehouse_ready(self) -> bool:
         warehouse = self.deps.agents.warehouse
@@ -296,8 +296,8 @@ class DemoService:
 def sweep_orphaned_runs(store: RunStore, now: datetime, max_age: timedelta) -> int:
     """Close demo runs whose worker died (restart, crash). Returns how many."""
     closed = 0
-    for run in store.list_runs(limit=_RECENT_RUNS):
-        stale = run.origin == "demo" and now - run.updated_at > max_age
+    for run in store.list_demo_heads(limit=_RECENT_RUNS):
+        stale = now - run.updated_at > max_age
         if not stale or run.status not in ("running", "approved", "executing"):
             continue
         try:

@@ -142,6 +142,14 @@ class RunRecord(Frozen):
     updated_at: datetime
 
 
+class RunHead(Frozen):
+    """What a listing needs to know about a run, without its multi-megabyte snapshot."""
+
+    run_id: str
+    status: RunStatus
+    updated_at: datetime
+
+
 class AgentGateScenarioResult(Frozen):
     scenario_id: str
     seed: int

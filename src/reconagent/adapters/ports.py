@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from reconagent.domain.master import Outlet, Product
-from reconagent.domain.runs import RunRecord, StepRecord
+from reconagent.domain.runs import RunHead, RunRecord, StepRecord
 from reconagent.domain.scenario import ScenarioRecord
 from reconagent.domain.transactions import GenerationMeta, SourceTransaction
 
@@ -86,7 +86,13 @@ class RunStore(Protocol):
 
     def get_run(self, run_id: str) -> tuple[RunRecord, dict[str, Any]] | None: ...
 
-    def list_runs(self, limit: int = 20) -> list[RunRecord]: ...
+    def list_runs(self, limit: int = 20) -> list[RunRecord]:
+        """Full records, several megabytes each: keep `limit` small."""
+        ...
+
+    def list_demo_heads(self, limit: int) -> list[RunHead]:
+        """The newest demo runs without their snapshots."""
+        ...
 
     def transition(
         self,
