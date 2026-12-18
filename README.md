@@ -2,8 +2,9 @@
 
 Dashboard numbers often disagree with the source system, and tracing why takes hours:
 duplicates, timezones, late data, broken master data. ReconAgent reconciles point-of-sale
-transactions (Postgres) with a BigQuery warehouse, finds the differences, and (in later phases)
-has agents diagnose them and propose fixes that a human must approve.
+transactions (Postgres) with a BigQuery warehouse, finds the differences deterministically,
+has read-only LLM agents diagnose the cause and propose verified staging-only fixes, and applies
+them only after human approval — followed by re-reconciliation and a GitHub Issue report.
 
 All data is synthetic: **Nusa Fuel** is a fictional 20-outlet fuel retailer generated from a
 fixed seed.
@@ -45,10 +46,42 @@ quota. When it is used up, recorded runs can still be replayed.
 
 ## How it works
 
-```
-Postgres (pos)  ->  ETL (+ anomaly)  ->  BigQuery (stg, fact_sales_daily)
-       \______________ Profiler -> Diff ______________/
-                        discrepancies + hints + evidence SQL
+```mermaid
+flowchart TD
+    subgraph Data["Data Layer"]
+        PG["Postgres (pos.*)"] --> ETL["ETL (+ injectable anomaly)"]
+        ETL --> BQ["BigQuery (stg_pos_transactions, fact_sales_daily)"]
+    end
+
+    subgraph Graph["LangGraph Agent Pipeline (read-only)"]
+        PD["Profiler + Diff (deterministic)"]
+        RC["Root Cause Agent (LLM + sqlglot SELECT)"]
+        FP["Fix Proposer Agent (LLM + CTAS/backfill + dry-run)"]
+        VF["Verifier (deterministic read-only simulation)"]
+
+        PD -- "0 discrepancies" --> CLEAN(["clean"])
+        PD -- "discrepancies + hints" --> RC
+        RC --> FP
+        FP --> VF
+        VF -- "rejected, retries < 2" --> RC
+        VF -- "rejected, retries exhausted" --> MANUAL(["needs_manual_investigation"])
+        VF -- "approved" --> WAIT(["awaiting_approval"])
+    end
+
+    PG -. "read-only" .-> PD
+    BQ -. "read-only" .-> PD
+
+    subgraph Gate["Human Gate, Execution & Reporting"]
+        WAIT --> HUMAN{"Human approval (UI / CLI)"}
+        HUMAN -- "reject" --> REJ(["rejected"])
+        HUMAN -- "approve" --> EXEC["Executor (verify hash & fingerprint, write staging only, rebuild fact)"]
+        EXEC -- "stale / error" --> EFAIL(["execution_failed"])
+        EXEC --> RERECON["Re-reconcile (Profiler + Diff, read-only)"]
+        RERECON -- "0 discrepancies" --> RES(["resolved"])
+        RERECON -- "remaining > 0" --> UNRES(["unresolved"])
+        RES --> REP["Reporter (GitHub Issue)"]
+        UNRES --> REP
+    end
 ```
 
 | Anomaly | Hint the Diff raises |
@@ -192,4 +225,4 @@ Services & Models: Neon Postgres, Google BigQuery sandbox, Google Gemini API fre
 (`gemini-3.5-flash` / `gemini-3.5-flash-lite`), Langfuse Cloud (Hobby), Streamlit Community Cloud,
 GitHub REST API and GitHub Actions.
 
-AI assistance: parts of this repository were written with AI coding agents (Claude Code).
+AI assistance: parts of this repository were written with AI coding agents (Claude Code, Gemini).
