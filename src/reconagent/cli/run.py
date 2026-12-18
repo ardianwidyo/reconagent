@@ -101,8 +101,9 @@ def run_start(
         end_date=_parse_date(end, "--end"),
     )
     cfg = context.settings()
-    deps = context.agent_dependencies(cfg)
-    record = _ready_for_approval(deps, start_run(deps, request))
+    with context.hold_demo_lock(cfg, "run"):
+        deps = context.agent_dependencies(cfg)
+        record = _ready_for_approval(deps, start_run(deps, request))
     payload = record.model_dump(mode="json")
     _write_json(out, payload)
     emit(ctx, payload, _format_run(record))
@@ -118,8 +119,9 @@ def run_resume(
     out: Path | None = typer.Option(None, "--out", help="Write RunRecord JSON to file."),
 ) -> None:
     cfg = context.settings()
-    deps = context.agent_dependencies(cfg)
-    record = _ready_for_approval(deps, resume_run(deps, run_id))
+    with context.hold_demo_lock(cfg, "run", run_id=run_id):
+        deps = context.agent_dependencies(cfg)
+        record = _ready_for_approval(deps, resume_run(deps, run_id))
     payload = record.model_dump(mode="json")
     _write_json(out, payload)
     emit(ctx, payload, _format_run(record))
@@ -135,12 +137,15 @@ def run_approve(
     no_report: bool = typer.Option(False, "--no-report", help="Do not open an issue."),
 ) -> None:
     cfg = context.settings()
-    # Build first: a missing credential must not leave the run approved but never executed.
-    deps = context.executor_dependencies(cfg)
-    approve(deps.store, run_id, "cli", datetime.now(UTC))
-    record = execute_run(deps, run_id)
-    if record.status in REPORTABLE:
-        record = report_run(context.reporter_dependencies(cfg), run_id, enabled=not no_report)
+    with context.hold_demo_lock(cfg, "execute", run_id=run_id):
+        # Build first: a missing credential must not leave the run approved but never executed.
+        deps = context.executor_dependencies(cfg)
+        approve(deps.store, run_id, "cli", datetime.now(UTC))
+        record = execute_run(deps, run_id)
+        if record.status in REPORTABLE:
+            record = report_run(
+                context.reporter_dependencies(cfg), run_id, enabled=not no_report
+            )
     emit(ctx, record.model_dump(mode="json"), _format_run(record))
     if record.status == "execution_failed":
         raise ReconError(record.error_message or f"execution of {run_id} failed")

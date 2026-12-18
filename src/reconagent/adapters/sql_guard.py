@@ -109,10 +109,40 @@ def _check_nodes(statement: exp.Expression) -> None:
             raise SqlGuardError(f"function is not allowed: {name}")
 
 
-def _check_tables(statement: exp.Expression, schemas: Collection[str]) -> None:
-    ctes = {cte.alias_or_name for cte in statement.find_all(exp.CTE)}
-    for table in statement.find_all(exp.Table):
-        if not table.db and not table.catalog and table.name in ctes:
+def _check_tables(
+    node: exp.Expression,
+    schemas: Collection[str],
+    in_scope_ctes: frozenset[str] = frozenset(),
+) -> None:
+    if isinstance(node, exp.Table):
+        if not node.db and not node.catalog and node.name.lower() in in_scope_ctes:
+            return
+        if node.catalog or node.db not in schemas:
+            raise SqlGuardError(f"table is not allowed: {node.sql()}")
+        return
+    scope = _apply_with_clause(node, schemas, in_scope_ctes)
+    for key, value in node.args.items():
+        if key == "with_":
             continue
-        if table.catalog or table.db not in schemas:
-            raise SqlGuardError(f"table is not allowed: {table.sql()}")
+        for child in value if isinstance(value, list) else (value,):
+            if isinstance(child, exp.Expression):
+                _check_tables(child, schemas, scope)
+
+
+def _apply_with_clause(
+    node: exp.Expression,
+    schemas: Collection[str],
+    in_scope_ctes: frozenset[str],
+) -> frozenset[str]:
+    with_clause = node.args.get("with_")
+    if not isinstance(with_clause, exp.With):
+        return in_scope_ctes
+    is_recursive = bool(with_clause.args.get("recursive"))
+    scope = in_scope_ctes
+    for cte in with_clause.expressions:
+        name = cte.alias_or_name.lower()
+        body_scope = scope | {name} if is_recursive else scope
+        if isinstance(cte.this, exp.Expression):
+            _check_tables(cte.this, schemas, body_scope)
+        scope = scope | {name}
+    return scope

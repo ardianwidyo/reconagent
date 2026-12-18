@@ -89,6 +89,27 @@ def test_transient_429_backoff_and_fallback_to_lighter_model():
     assert any(e.name == "root_cause.fallback" for e in tracer.events)
 
 
+def test_fallback_span_does_not_leak_raw_error_text():
+    ok = LLMResponse(
+        text=json.dumps({"name": "ok!", "score": 9}),
+        model="gemini-2.5-flash-lite",
+        input_tokens=40,
+        output_tokens=20,
+    )
+    raw = TransientLLMError("429 from https://internal.host/?key=AIzaSecret123")
+    llm = FakeLLMClient([raw, raw, raw, ok])
+    runner, _, tracer = _runner(llm)
+    runner.invoke_structured(
+        step_name="root_cause", system_prompt="sys", user_prompt="usr", schema=_Item
+    )
+    fallback_events = [e for e in tracer.events if e.name == "root_cause.fallback"]
+    assert len(fallback_events) == 1
+    reason = str(fallback_events[0].data.get("reason", ""))
+    assert reason == "TransientLLMError"
+    assert "AIzaSecret123" not in reason
+    assert "internal.host" not in reason
+
+
 def test_primary_and_fallback_both_fail_raises_explicit_llm_error():
     err = TransientLLMError("503 unavailable")
     llm = FakeLLMClient([err, err, err, err, err, err])

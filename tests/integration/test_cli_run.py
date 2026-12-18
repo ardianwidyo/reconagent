@@ -34,6 +34,8 @@ def _patch_cli(monkeypatch, db: DuckDbBackend, store: MemoryRunStore, llm_factor
     monkeypatch.setattr(context, "source_writer", lambda _cfg: db)
     monkeypatch.setattr(context, "warehouse_writer", lambda _cfg: db)
     monkeypatch.setattr(context, "truth_store", lambda _cfg: db.truth)
+    lock = MemoryDemoLock()
+    monkeypatch.setattr(context, "demo_lock", lambda _cfg: lock)
     monkeypatch.setattr(
         context,
         "agent_dependencies",
@@ -265,3 +267,47 @@ def test_cli_report_opens_a_ticket_once(monkeypatch):
     assert github.issues[0]["html_url"] in created.stdout
     assert RUNNER.invoke(app, ["run", "report", run_id]).exit_code == 0
     assert len(github.issues) == 1
+
+
+def test_cli_mutating_commands_respect_demo_lock(monkeypatch):
+    scenario = build_scenario("duplicate")
+    llm = _scripted_llm("duplicate", scenario.truth)
+    _patch_cli(monkeypatch, scenario.db, scenario.store, lambda: llm)
+    monkeypatch.setattr(context, "executor_dependencies", lambda _cfg: executor_deps(scenario))
+    lock = MemoryDemoLock()
+    monkeypatch.setattr(context, "demo_lock", lambda _cfg: lock)
+
+    held = lock.acquire("run", datetime.now(UTC), 300)
+    try:
+        for cmd in (
+            ["run", "start", "--start", REQUEST.start_date.isoformat(),
+             "--end", REQUEST.end_date.isoformat()],
+            ["anomaly", "inject", "duplicate"],
+            ["data", "load"],
+            ["data", "reset"],
+        ):
+            res = RUNNER.invoke(app, cmd)
+            assert res.exit_code == 1, (cmd, res.output)
+            assert "operation: run" in res.output, (cmd, res.output)
+    finally:
+        lock.release(held.holder)
+
+    started = RUNNER.invoke(
+        app,
+        ["--json", "run", "start", "--start", REQUEST.start_date.isoformat(),
+         "--end", REQUEST.end_date.isoformat()],
+    )
+    assert started.exit_code == 0, started.output
+    assert lock.status(datetime.now(UTC)) is None
+    run_id = json.loads(started.stdout)["run_id"]
+
+    held = lock.acquire("reset", datetime.now(UTC), 300)
+    try:
+        blocked = RUNNER.invoke(app, ["run", "approve", run_id])
+        assert blocked.exit_code == 1 and "operation: reset" in blocked.output
+    finally:
+        lock.release(held.holder)
+
+    approved = RUNNER.invoke(app, ["run", "approve", run_id])
+    assert approved.exit_code == 0, approved.output
+    assert lock.status(datetime.now(UTC)) is None

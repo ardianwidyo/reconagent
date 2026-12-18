@@ -1,6 +1,9 @@
 """Build adapters from settings. Tests monkeypatch these factories."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import typer
 from pydantic import SecretStr
@@ -27,6 +30,7 @@ from reconagent.bench.runner import BenchDependencies
 from reconagent.config import Settings, load_settings
 from reconagent.demo.service import DemoDependencies
 from reconagent.domain.agents import BudgetConfig
+from reconagent.domain.demo import LockOperation
 from reconagent.executor.service import ExecutorDependencies
 from reconagent.log import configure_logging
 from reconagent.reporter.service import ReporterDependencies
@@ -165,6 +169,24 @@ def bench_dependencies(config: Settings) -> BenchDependencies:
 def demo_lock(config: Settings) -> DemoLockStore:
     config.require_source_writer()
     return PostgresDemoLock(config.pg_writer_dsn.get_secret_value())
+
+
+@contextmanager
+def hold_demo_lock(
+    config: Settings,
+    operation: LockOperation,
+    *,
+    run_id: str | None = None,
+) -> Iterator[None]:
+    """Acquire the shared demo lock for a mutating CLI command and always release it."""
+    lock_store = demo_lock(config)
+    held = lock_store.acquire(
+        operation, datetime.now(UTC), config.demo_lock_seconds, run_id=run_id
+    )
+    try:
+        yield
+    finally:
+        lock_store.release(held.holder)
 
 
 def demo_lock_reader(config: Settings) -> DemoLockStore:

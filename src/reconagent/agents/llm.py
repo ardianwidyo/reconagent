@@ -148,7 +148,11 @@ class ResilientLLMRunner:
                     break
                 self._tracer.log_span(
                     f"{step_name}.fallback",
-                    {"from_model": model, "to_model": models[idx + 1], "reason": str(exc)},
+                    {
+                        "from_model": model,
+                        "to_model": models[idx + 1],
+                        "reason": type(exc).__name__,
+                    },
                 )
         raise LLMError(f"{step_name}: all LLM attempts failed ({last_exc})") from last_exc
 

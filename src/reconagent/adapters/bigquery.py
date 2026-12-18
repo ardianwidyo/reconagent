@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 import sqlglot
 from google.api_core import exceptions as gexc
@@ -122,15 +123,23 @@ class BigQueryWriter(BigQueryReader):
             schema=[bigquery.SchemaField(name, kind) for name, kind in TABLE_SCHEMAS[table]],
         )
         target = f"{self.dataset}.{table}"
+        job_id = f"recon-{uuid4().hex}"
         # Rows go to a temporary file one at a time: building the whole payload (a list of
         # dicts plus one large string) used to triple the memory of a staging load.
         with tempfile.TemporaryFile() as ndjson:
             _write_ndjson(ndjson, rows)
-            self._guarded(
-                lambda: self._client.load_table_from_file(
-                    ndjson, target, rewind=True, job_config=config
-                ).result()
+            self._guarded(lambda: self._run_load(ndjson, target, config, job_id))
+
+    def _run_load(
+        self, ndjson: Any, target: str, config: bigquery.LoadJobConfig, job_id: str
+    ) -> None:
+        try:
+            job = self._client.load_table_from_file(
+                ndjson, target, rewind=True, job_config=config, job_id=job_id
             )
+        except gexc.Conflict:
+            job = self._client.get_job(job_id)
+        job.result()
 
     def execute_ddl(self, statement: str) -> None:
         """Schema setup only (`recon db init`); still dry-run and byte-capped."""

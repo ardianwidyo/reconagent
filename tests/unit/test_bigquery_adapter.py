@@ -22,6 +22,8 @@ class FakeClient:
     def __init__(self, total_bytes=1000, failures=()):
         self.calls = []
         self.loads = []
+        self.load_job_ids = []
+        self.fetched_jobs = []
         self.total_bytes = total_bytes
         self.failures = list(failures)
         self.load_failures = []
@@ -32,14 +34,19 @@ class FakeClient:
             raise self.failures.pop(0)
         return FakeJob([{"x": 1}], self.total_bytes)
 
-    def load_table_from_file(self, file_obj, table, rewind=False, job_config=None):
+    def load_table_from_file(self, file_obj, table, rewind=False, job_config=None, job_id=None):
         """Parses the uploaded NDJSON, so tests see what the warehouse would receive."""
         if rewind:
             file_obj.seek(0)
         lines = file_obj.read().decode("utf-8").splitlines()
         self.loads.append(([json.loads(line) for line in lines if line], table, job_config))
+        self.load_job_ids.append(job_id)
         if self.load_failures:
             raise self.load_failures.pop(0)
+        return FakeJob()
+
+    def get_job(self, job_id):
+        self.fetched_jobs.append(job_id)
         return FakeJob()
 
 
@@ -191,6 +198,26 @@ def test_append_rows_with_nothing_to_add_runs_no_job():
     client = FakeClient()
     assert writer(client).append_rows("stg_pos_transactions", []) == 0
     assert client.loads == []
+
+
+def test_append_rows_retry_reuses_same_job_id():
+    client = FakeClient()
+    client.load_failures = [gexc.ServiceUnavailable("timeout")]
+    row = {"transaction_id": "t1", "amount": Decimal("10.50")}
+    assert writer(client).append_rows("stg_pos_transactions", [row]) == 1
+    assert len(client.load_job_ids) == 2
+    assert client.load_job_ids[0] is not None
+    assert client.load_job_ids[0] == client.load_job_ids[1]
+
+
+def test_append_rows_conflict_on_retry_adopts_existing_job():
+    client = FakeClient()
+    client.load_failures = [gexc.ServiceUnavailable("dropped"), gexc.Conflict("Already Exists")]
+    row = {"transaction_id": "t1", "amount": Decimal("10.50")}
+    assert writer(client).append_rows("stg_pos_transactions", [row]) == 1
+    assert len(client.load_job_ids) == 2
+    assert client.load_job_ids[0] == client.load_job_ids[1]
+    assert client.fetched_jobs == [client.load_job_ids[0]]
 
 
 def test_service_account_json_builds_a_client(monkeypatch):

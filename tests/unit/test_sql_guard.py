@@ -6,10 +6,33 @@ from reconagent.errors import SqlGuardError
 
 @pytest.mark.parametrize(
     "sql",
-    ["SELECT 1", "WITH a AS (SELECT 1 AS x) SELECT x FROM a", "SELECT * FROM pos.outlet;"],
+    [
+        "SELECT 1",
+        "WITH a AS (SELECT 1 AS x) SELECT x FROM a",
+        "WITH a AS (SELECT * FROM pos.outlet), b AS (SELECT * FROM a) SELECT * FROM b",
+        "WITH a AS (SELECT * FROM pos.outlet) SELECT * FROM (SELECT * FROM a) sub",
+        "SELECT * FROM pos.outlet;",
+    ],
 )
 def test_select_is_allowed(sql):
     assert validate_select(sql, "postgres") == sql
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        (
+            "SELECT * FROM pg_class WHERE oid IN "
+            "(WITH pg_class AS (SELECT 1 AS oid) SELECT oid FROM pg_class)"
+        ),
+        "WITH pg_class AS (SELECT * FROM pg_class) SELECT * FROM pg_class",
+        "WITH a AS (SELECT * FROM pg_tables), pg_tables AS (SELECT 1) SELECT * FROM a",
+        "SELECT * FROM (WITH pg_user AS (SELECT 1) SELECT * FROM pg_user) s JOIN pg_user ON TRUE",
+    ],
+)
+def test_cte_cannot_shadow_out_of_scope_system_catalogs(sql):
+    with pytest.raises(SqlGuardError, match="table is not allowed"):
+        validate_select(sql, "postgres")
 
 
 @pytest.mark.parametrize(

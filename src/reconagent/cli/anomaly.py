@@ -35,18 +35,19 @@ def inject(
         raise typer.BadParameter("give one or two different anomaly types")
     config = context.settings()
     started = perf_counter()
-    source = context.source_writer(config)
-    meta = fetch_meta(source)
-    if meta is None:
-        raise ReconError("no source data: run `recon data generate` first")
-    seed = meta.seed if anomaly_seed is None else anomaly_seed
-    spec = ScenarioSpec(
-        seed=meta.seed,
-        anomalies=tuple(AnomalySpec(anomaly_type=t, anomaly_seed=seed) for t in types),
-    )
-    result = load_scenario(
-        spec, source, context.warehouse_writer(config), context.truth_store(config)
-    )
+    with context.hold_demo_lock(config, "inject"):
+        source = context.source_writer(config)
+        meta = fetch_meta(source)
+        if meta is None:
+            raise ReconError("no source data: run `recon data generate` first")
+        seed = meta.seed if anomaly_seed is None else anomaly_seed
+        spec = ScenarioSpec(
+            seed=meta.seed,
+            anomalies=tuple(AnomalySpec(anomaly_type=t, anomaly_seed=seed) for t in types),
+        )
+        result = load_scenario(
+            spec, source, context.warehouse_writer(config), context.truth_store(config)
+        )
     # Deliberately no ground-truth details here (see `recon scenario show`).
     output = {
         "scenario_id": result.scenario_id,

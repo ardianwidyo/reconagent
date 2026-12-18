@@ -29,8 +29,10 @@ def generate(
     """Create source master data and transactions."""
     request = GenerationConfig(seed=seed, start_date=start_date.date(), days=days)
     started = perf_counter()
-    store = context.source_writer(context.settings())
-    meta = generate_source(request, store, force)
+    config = context.settings()
+    with context.hold_demo_lock(config, "reset"):
+        store = context.source_writer(config)
+        meta = generate_source(request, store, force)
     result = {**meta.model_dump(mode="json"), "duration_s": round(perf_counter() - started, 1)}
     emit(ctx, result, f"seed={meta.seed} rows={meta.row_count} checksum={meta.checksum}")
 
@@ -38,14 +40,15 @@ def generate(
 def _load_clean(ctx: typer.Context) -> None:
     config = context.settings()
     started = perf_counter()
-    source = context.source_writer(config)
-    meta = fetch_meta(source)
-    if meta is None:
-        raise ReconError("no source data: run `recon data generate` first")
-    result = load_scenario(
-        ScenarioSpec(seed=meta.seed), source, context.warehouse_writer(config),
-        context.truth_store(config),
-    )
+    with context.hold_demo_lock(config, "reset"):
+        source = context.source_writer(config)
+        meta = fetch_meta(source)
+        if meta is None:
+            raise ReconError("no source data: run `recon data generate` first")
+        result = load_scenario(
+            ScenarioSpec(seed=meta.seed), source, context.warehouse_writer(config),
+            context.truth_store(config),
+        )
     output = {**result.model_dump(), "duration_s": round(perf_counter() - started, 1)}
     emit(ctx, output, f"loaded {result.row_count} rows as {result.scenario_id}")
 
